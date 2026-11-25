@@ -8,7 +8,7 @@
 | **Author** | Talia delivery (Russell) |
 | **Audience** | Admin · Product / delivery · Data |
 | **Panel** | **Data Lineage** (`data-lineage`) |
-| **Documents** | Also stored as `project_document` **D015** |
+| **Documents** | Also stored as `project_document` **D015**; delivery **D016**; next steps **D017** |
 
 ---
 

@@ -6,6 +6,7 @@ import {
   listMrModels,
   MR00_ID,
   MR01_ID,
+  MR02_ID,
   SR00_ID,
   mergeMr01Params,
   MR01_PRESETS,
@@ -15,9 +16,9 @@ import {
 } from './index.js';
 import { scoreTaliaHold } from '../../components/focus-panels/GroupsExplorer/groupsMaterialisation.js';
 
-test('listMrModels returns MR00, MR01, SR00', () => {
+test('listMrModels returns MR00, MR01, MR02, SR00', () => {
   const ids = listMrModels().map((m) => m.id);
-  assert.deepEqual(ids, [MR00_ID, MR01_ID, SR00_ID]);
+  assert.deepEqual(ids, [MR00_ID, MR01_ID, MR02_ID, SR00_ID]);
 });
 
 test('MR00 is flat 50% of requested', () => {
@@ -74,16 +75,32 @@ test('MR01 no-nudge preset ignores source', () => {
 });
 
 test('cancels zero all models', () => {
-  for (const id of [MR00_ID, MR01_ID, SR00_ID]) {
+  for (const id of [MR00_ID, MR01_ID, MR02_ID, SR00_ID]) {
     const scored = scoreWithModel(id, {
       status: 'CX',
       requested: 50,
       named: 10,
       probability: 0.8,
+      peerPrior: 0.7,
     });
     assert.equal(scored.expectedGuests, 0);
     assert.equal(scored.cancelled, true);
   }
+});
+
+test('MR02 uses peer prior instead of flat 50%', () => {
+  const scored = scoreWithModel(MR02_ID, {
+    status: 'OF',
+    requested: 100,
+    named: 0,
+    probability: 0.9,
+    peerPrior: 0.65,
+    peerMatchLevel: 3,
+    peerSampleSize: 5,
+  });
+  assert.equal(scored.rate, 0.65);
+  assert.equal(scored.expectedGuests, 65);
+  assert.notEqual(scored.rate, 0.5);
 });
 
 test('pathError and earliestAccurateDtd', () => {

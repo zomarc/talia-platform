@@ -7,16 +7,56 @@ import {
   asOfAtDtd,
   buildCompareRetrospect,
   buildDtdSeries,
+  buildDtdStepsFromDays,
   buildRetrospectAnnotations,
   daysBetween,
+  DEFAULT_DTD_STEPS,
+  DTD_HORIZON_DAYS,
   dtdForChangeDay,
   pickStep,
 } from './mrRetrospect.js';
+import { clampDtd, filterDtdsWithinHorizon } from './dtdHorizon.js';
 
 test('daysBetween and addDays are UTC calendar-day safe', () => {
   assert.equal(daysBetween('2024-06-01', '2024-06-28'), 27);
   assert.equal(addDays('2024-06-28', -30), '2024-05-29');
   assert.equal(dtdForChangeDay('2024-01-22', '2024-06-28'), 158);
+});
+
+test('shared DTD horizon spans ~3 years and clamps', () => {
+  assert.equal(DTD_HORIZON_DAYS, 1095);
+  assert.ok(DEFAULT_DTD_STEPS.includes(1095));
+  assert.ok(DEFAULT_DTD_STEPS.includes(720));
+  assert.ok(DEFAULT_DTD_STEPS.includes(360));
+  assert.ok(DEFAULT_DTD_STEPS.includes(120));
+  assert.equal(DEFAULT_DTD_STEPS[DEFAULT_DTD_STEPS.length - 1], 0);
+  assert.equal(clampDtd(1500), 1095);
+  assert.equal(clampDtd(-3), 0);
+  assert.deepEqual(filterDtdsWithinHorizon([0, 180, 720, 2000]), [0, 180, 720]);
+});
+
+test('buildDtdStepsFromDays keeps holds beyond 180 up to the 3y horizon', () => {
+  const sailDate = '2027-09-28';
+  const days = [
+    { changedDate: '2024-10-01' }, // ~1092 DTD
+    { changedDate: '2025-10-01' }, // ~727 DTD
+    { changedDate: '2026-09-28' }, // 365 DTD
+    { changedDate: '2027-03-28' }, // 184 DTD
+    { changedDate: '2027-06-28' }, // 92 DTD
+  ];
+  const steps = buildDtdStepsFromDays(days, sailDate);
+  assert.ok(steps.includes(0));
+  assert.ok(steps.some((n) => n >= 360), 'includes far hold or preset ≥360');
+  assert.ok(steps.some((n) => n >= 720), 'includes far hold or preset ≥720');
+  assert.ok(steps.includes(184) || steps.includes(180), 'keeps ~184 hold (was clipped at 180)');
+  assert.ok(!steps.includes(2000));
+  // Short history must not invent empty far-left presets beyond maxHold
+  const short = buildDtdStepsFromDays(
+    [{ changedDate: '2027-06-28' }],
+    sailDate
+  );
+  assert.ok(short.every((n) => n <= 92));
+  assert.ok(!short.includes(365));
 });
 
 test('asOfAtDtd takes the last hold on or before sail − DTD', () => {

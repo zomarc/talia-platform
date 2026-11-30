@@ -1,6 +1,11 @@
 /**
  * Draws a Mermaid block the way Cursor's Markdown preview does.
  * The source stays in the document; this only renders it.
+ *
+ * Mermaid’s native click-tooltip (`div.mermaidTooltip`, pale #ffffde) is
+ * appended to document.body and often sticks after zoom/scroll/re-render
+ * because mouseout never fires on the old node. Suppress it here for every
+ * Mermaid host (Documents, Data Lineage, Architecture, …).
  */
 
 import React, { useEffect, useId, useRef, useState } from 'react';
@@ -19,6 +24,27 @@ const configure = async (securityLevel = 'strict') => {
   return mermaid;
 };
 
+/** Hide / empty Mermaid’s body-level tooltip portal. */
+export function clearMermaidNativeTooltips() {
+  if (typeof document === 'undefined') return;
+  document.querySelectorAll('.mermaidTooltip').forEach((el) => {
+    el.style.opacity = '0';
+    el.style.display = 'none';
+    el.textContent = '';
+  });
+}
+
+/**
+ * Mermaid `click id cb "tip"` stamps title= on nodes; setupToolTips reads that
+ * on mouseover. Strip titles after bind so the pale body tooltip never opens.
+ */
+function disarmMermaidNodeTooltips(host) {
+  if (!host) return;
+  host.querySelectorAll('g.node[title]').forEach((el) => {
+    el.removeAttribute('title');
+  });
+}
+
 /**
  * @param {string} source
  * @param {'strict'|'loose'|'antiscript'} [securityLevel='strict']
@@ -36,6 +62,7 @@ const MermaidDiagram = ({ source, securityLevel = 'strict' }) => {
     setSvg('');
     setError('');
     bindFunctionsRef.current = null;
+    clearMermaidNativeTooltips();
     configure(securityLevel)
       .then((mermaid) => mermaid.render(`pd-mermaid-${reactId}`, String(source || '')))
       .then((result) => {
@@ -48,16 +75,33 @@ const MermaidDiagram = ({ source, securityLevel = 'strict' }) => {
       });
     return () => {
       cancelled = true;
+      clearMermaidNativeTooltips();
     };
   }, [source, reactId, securityLevel]);
 
   useEffect(() => {
-    if (!svg || !hostRef.current || !bindFunctionsRef.current) return;
-    try {
-      bindFunctionsRef.current(hostRef.current);
-    } catch {
-      // Ignore bind failures; DOM click fallback may still work for lineage.
+    if (!svg || !hostRef.current) return undefined;
+    if (bindFunctionsRef.current) {
+      try {
+        bindFunctionsRef.current(hostRef.current);
+      } catch {
+        // Ignore bind failures; DOM click fallback may still work for lineage.
+      }
     }
+    disarmMermaidNodeTooltips(hostRef.current);
+    clearMermaidNativeTooltips();
+
+    const host = hostRef.current;
+    const dismiss = () => clearMermaidNativeTooltips();
+    host.addEventListener('pointerleave', dismiss);
+    host.addEventListener('wheel', dismiss, { passive: true });
+    window.addEventListener('scroll', dismiss, true);
+    return () => {
+      host.removeEventListener('pointerleave', dismiss);
+      host.removeEventListener('wheel', dismiss);
+      window.removeEventListener('scroll', dismiss, true);
+      clearMermaidNativeTooltips();
+    };
   }, [svg]);
 
   if (error) {

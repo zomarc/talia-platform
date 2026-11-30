@@ -70,11 +70,21 @@ deploy_scp() { scp "${DEPLOY_SSH_OPTS[@]}" "$@"; }
 deploy_ssh() { ssh "${DEPLOY_SSH_OPTS[@]}" "$@"; }
 
 # Stamped into talia-ui/dist immediately before the UI dist tarball (overrides build-time VITE_ENVIRONMENT in the header).
+# Includes deployMode so the UI can show a "hot" indicator after --ui-hot pushes.
 stamp_talia_ui_instance_manifest() {
   local lbl="${DEPLOY_TARGET_LABEL:-staging}"
+  local mode="${1:-${DEPLOY_MODE:-ui-only}}"
+  if [ "${UI_HOT_SYNC:-0}" = "1" ]; then
+    mode="ui-hot"
+  fi
+  local deployed_at
+  deployed_at="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+  local app_version
+  app_version="$(python3 -c 'import json;print(json.load(open("talia-ui/package.json","r",encoding="utf-8")).get("version","0.0.0"))' 2>/dev/null || echo "0.0.0")"
   mkdir -p talia-ui/dist
-  printf '{"deployTarget":"%s"}\n' "$lbl" > talia-ui/dist/talia-instance.json
-  echo -e "${BLUE}   Instance manifest for this push: deployTarget=${lbl} (talia-ui/dist/talia-instance.json)${NC}"
+  printf '{"deployTarget":"%s","deployMode":"%s","deployedAt":"%s","appVersion":"%s"}\n' \
+    "$lbl" "$mode" "$deployed_at" "$app_version" > talia-ui/dist/talia-instance.json
+  echo -e "${BLUE}   Instance manifest for this push: deployTarget=${lbl} deployMode=${mode} appVersion=${app_version} (talia-ui/dist/talia-instance.json)${NC}"
 }
 
 # Colors for output

@@ -7,7 +7,13 @@
  * Final named is attached as outcomeNamed for gap / chart comparison only.
  */
 
-export const DEFAULT_DTD_STEPS = [120, 90, 60, 45, 30, 21, 14, 7, 3, 0];
+import {
+  DEFAULT_DTD_STEPS,
+  DTD_HORIZON_DAYS,
+  filterDtdsWithinHorizon,
+} from './dtdHorizon.js';
+
+export { DEFAULT_DTD_STEPS, DTD_HORIZON_DAYS } from './dtdHorizon.js';
 
 const MS_PER_DAY = 86_400_000;
 
@@ -84,12 +90,15 @@ export function asOfAtDtd(days, sailDate, dtd) {
 
 export function buildDtdStepsFromDays(days, sailDate, presets = DEFAULT_DTD_STEPS) {
   const sail = dateKey(sailDate);
-  const holdDtds = (days || [])
-    .map((day) => dtdForChangeDay(day?.changedDate, sail))
-    .filter((n) => Number.isFinite(n) && n >= 0);
+  const holdDtds = filterDtdsWithinHorizon(
+    (days || [])
+      .map((day) => dtdForChangeDay(day?.changedDate, sail))
+      .filter((n) => Number.isFinite(n) && n >= 0)
+  );
   const maxHold = holdDtds.length ? Math.max(...holdDtds) : 0;
-  const preset = (presets || []).filter((n) => Number.isFinite(n) && n >= 0 && n <= Math.max(maxHold, 0));
-  const merged = new Set([0, ...preset, ...holdDtds.filter((n) => n <= 180)]);
+  const preset = filterDtdsWithinHorizon(presets)
+    .filter((n) => n <= Math.max(maxHold, 0));
+  const merged = new Set([0, ...preset, ...holdDtds]);
   return [...merged].sort((a, b) => b - a);
 }
 

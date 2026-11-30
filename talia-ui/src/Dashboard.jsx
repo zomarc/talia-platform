@@ -38,6 +38,7 @@ import {
   resolveRegistryPanelTitle,
   syncOpenDockviewPanelTitles,
 } from "./lib/dockviewPanelTitles";
+import { toggleDockviewPanelFullWidth } from "./lib/dockviewMaximize";
 // Tabulator - using npm package
 import Tabulator from "./lib/tabulatorConfig.js";
 // Chart.js - using npm package
@@ -107,19 +108,6 @@ const topLeftAddPanelPosition = (api) => {
   return null;
 };
 
-const toggleDockviewPanelLayout = (panelApi, dockviewApi) => {
-  if (!panelApi) return;
-  const currentlyMaximized = panelApi?.isMaximized?.() ?? false;
-  if (currentlyMaximized) {
-    panelApi?.exitMaximized?.();
-    dockviewApi?.exitMaximizedGroup?.();
-    return;
-  }
-  if (dockviewApi?.hasMaximizedGroup?.()) {
-    dockviewApi?.exitMaximizedGroup?.();
-  }
-  panelApi?.maximize?.();
-};
 
 // IMPORTANT: DO NOT MESS WITH DOCKVIEW'S LAYOUT SYSTEM
 // - Do not add resize event listeners
@@ -1508,8 +1496,9 @@ function Dashboard({ user }) {
     const panelApi = activePanel?.api;
     if (!panelApi) return;
     // Use the exact same maximize/restore path as the tab layout button.
-    toggleDockviewPanelLayout(panelApi, api);
-    setIsGroupMaximized(typeof api?.hasMaximizedGroup === 'function' ? api.hasMaximizedGroup() : false);
+    const expanded = toggleDockviewPanelFullWidth(panelApi, api);
+    // Visibility-only expand — do not trust hasMaximizedGroup for chrome state.
+    setIsGroupMaximized(expanded === true);
     window.dispatchEvent(new CustomEvent(DOCKVIEW_MAXIMIZE_STATE_EVENT));
   }, []);
 

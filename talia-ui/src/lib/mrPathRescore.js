@@ -2,15 +2,22 @@
  * Client-side rescore of MR path day series when Views → model / params change.
  */
 
-import { scoreWithModel, DEFAULT_MR_MODEL_ID, mergeMr01Params } from './mrModels/index.js';
+import {
+  scoreWithModel,
+  DEFAULT_MR_MODEL_ID,
+  mergeMr01Params,
+  mergeMr02Params,
+  MR02_ID,
+} from './mrModels/index.js';
 
 /**
- * Resolve scoring options from Views (modelId + MR01 params, including source nudge).
+ * Resolve scoring options from Views (modelId + MR01/MR02 params).
  * @param {{
  *   modelId?: string,
  *   useSourceNudge?: boolean,
  *   mr01Params?: object,
  *   mr01Preset?: string,
+ *   mr02Params?: object,
  * }} [options]
  */
 export function resolveScoreOptions({
@@ -18,8 +25,16 @@ export function resolveScoreOptions({
   useSourceNudge,
   mr01Params,
   mr01Preset,
+  mr02Params,
 } = {}) {
   const id = String(modelId || DEFAULT_MR_MODEL_ID).trim().toUpperCase();
+  if (id === MR02_ID) {
+    return {
+      modelId: id,
+      params: mergeMr02Params(mr02Params || {}),
+      mr01Preset: mr01Preset || 'default',
+    };
+  }
   const params = mergeMr01Params({
     ...(mr01Params || {}),
     ...(useSourceNudge === false ? { useSourceNudge: false } : {}),
@@ -43,6 +58,19 @@ export function rescorePathDays(series, options = {}) {
       // Already-scored days carry resolved as-of named (incl. BK inference).
       named: day.namedGuests,
       probability,
+      groupId: series.groupId || series.group_id || day.groupId,
+      agency_id: series.agencyId || series.agency_id,
+      market: series.market || day.market,
+      product: series.product || day.product,
+      sailDate: series.sailDateFrom || series.sail_date_from,
+      dtd: day.holdDtd ?? day.dtd,
+      peerPrior: day.peerPrior,
+      peerMatchLevel: day.peerMatchLevel,
+      peerSampleSize: day.peerSampleSize,
+      peerMatchLabel: day.peerMatchLabel,
+      peerReasons: day.peerReasons,
+      peerIds: day.peerIds,
+      peerPool: day.peerPool || series.peerPool,
     }, params);
     return {
       ...day,
@@ -52,6 +80,8 @@ export function rescorePathDays(series, options = {}) {
       sourceExpectedGuests: rescored.sourceExpectedGuests,
       taliaExpectedGuests: rescored.expectedGuests ?? rescored.taliaExpectedGuests,
       cancelled: rescored.cancelled,
+      peerMatchLevel: rescored.peer?.matchLevel ?? day.peerMatchLevel ?? null,
+      peerSampleSize: rescored.peer?.sampleSize ?? day.peerSampleSize ?? null,
     };
   });
   return {

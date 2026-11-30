@@ -37,6 +37,7 @@ Optional: `deploy-to-azure-staging.sh` is a separate recipe for VMs that update 
 
 ## Ops checks
 
+- **MVP data disk (`/mnt/talia-data`):** Docker root lives here. Unbounded `*-json.log` files once filled the mount and crashed Postgres (`No space left on device` → empty focuses/reports while the static UI still loaded). Mitigations: compose `logging` max-size/max-file on `docker-compose.staging.yml`, Docker `daemon.json` log-opts on the VM, hourly `scripts/mvp-disk-guard.sh` cron, and `./scripts/validate` MVP stack status (WARN ≥80%, FAIL ≥90%).
 - **`./scripts/validate`** — interactive menu; header shows **script version**, **UTC time**, and **local time** each run.
 - **Working target** (`set-target local|staging|mvp`) scopes check/start/stop/deploy. It does **not** move `https://taliahub.com`.
 - **Public presenter** is whoever currently holds the ngrok reserved domain (local process or MiniPC `ngrok-taliahub`). **MVP** is reached only via `MVP_UI_URL` (Azure IP:ports in `targets.env`), never via validate ngrok.

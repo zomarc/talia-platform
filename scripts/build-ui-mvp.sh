@@ -54,5 +54,6 @@ export VITE_ENABLE_BREAK_GLASS="${STAGING_UI_ENABLE_BREAK_GLASS}"
 export VITE_OIDC_ROLE_MAP="${STAGING_UI_OIDC_ROLE_MAP}"
 
 npm run build
-printf '{"deployTarget":"mvp"}\n' > dist/talia-instance.json
+printf '{"deployTarget":"mvp","deployMode":"build","deployedAt":"%s","appVersion":"%s"}\n' \
+  "${UI_BUILD_TIME}" "${UI_APP_VERSION}" > dist/talia-instance.json
 echo "Done. dist/ is ready for ./scripts/deploy-to-mvp.sh --ui-hot (or validate MVP deploy option 5)."

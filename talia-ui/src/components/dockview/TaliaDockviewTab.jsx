@@ -25,44 +25,10 @@ import { resolveChoiceLabel } from "../../lib/componentOptionsCatalog";
 import reportRegistry from "../focus-panels/registry";
 import { togglePanelPause } from "../../lib/panelPause";
 import { isArcadeGamePanelComponent } from "../shared/games/arcadeGamePanelIds";
-
-const SIDE_EXPAND_DECISION_TIMEOUT_MS = 3000;
-
-const getGroupIdsInSameVisualSide = (dockviewApi, targetGroupId) => {
-  const groups = Array.isArray(dockviewApi?.groups) ? dockviewApi.groups : [];
-  const visibleGroups = groups.filter((group) => !!group?.api?.isVisible && !!group?.element);
-  if (!targetGroupId || visibleGroups.length < 2) return null;
-
-  const targetGroup = visibleGroups.find((group) => group.id === targetGroupId);
-  if (!targetGroup) return null;
-
-  const withCenters = visibleGroups
-    .map((group) => {
-      const rect = group.element.getBoundingClientRect();
-      const hasArea = rect.width > 0 && rect.height > 0;
-      if (!hasArea) return null;
-      return {
-        id: group.id,
-        centerX: rect.left + rect.width / 2,
-      };
-    })
-    .filter(Boolean);
-
-  if (withCenters.length < 2) return null;
-
-  const minX = Math.min(...withCenters.map((entry) => entry.centerX));
-  const maxX = Math.max(...withCenters.map((entry) => entry.centerX));
-  const sideDivider = minX + (maxX - minX) / 2;
-  const targetEntry = withCenters.find((entry) => entry.id === targetGroupId);
-  if (!targetEntry) return null;
-
-  const targetIsLeft = targetEntry.centerX <= sideDivider;
-  return new Set(
-    withCenters
-      .filter((entry) => (targetIsLeft ? entry.centerX <= sideDivider : entry.centerX > sideDivider))
-      .map((entry) => entry.id)
-  );
-};
+import {
+  isDockviewPanelFullyExpanded,
+  toggleDockviewPanelFullWidth,
+} from "../../lib/dockviewMaximize";
 
 const TaliaDockviewTab = ({
   reportPanelIds,
@@ -110,26 +76,19 @@ const TaliaDockviewTab = ({
   const optionsCloseOnLeaveRef = React.useRef(false);
   const [optionsMenuPos, setOptionsMenuPos] = React.useState(null);
   const [_isMaximized, setIsMaximized] = React.useState(() => panelApi?.isMaximized?.() ?? false);
-  const [layoutCycleState, setLayoutCycleState] = React.useState(0); // 0: original, 1: side-expand window, 2: full-expand, 3: side-expand restore
-  const layoutCycleRef = React.useRef({
-    originalVisibility: null,
-    panelId: null,
-  });
-  const sideExpandTimerRef = React.useRef(null);
+  const [layoutExpanded, setLayoutExpanded] = React.useState(() => (
+    isDockviewPanelFullyExpanded(panelApi, typeof window !== 'undefined' ? window.dockviewApi : null)
+  ));
   const [groupCycleDepth, setGroupCycleDepth] = React.useState(0);
   const [groupCycleMaxDepth, setGroupCycleMaxDepth] = React.useState(2);
-  const layoutGlyph = layoutCycleState === 0 ? "↑" : layoutCycleState === 1 ? "↔" : "↓";
-  const layoutTitle =
-    layoutCycleState === 0
-      ? "Expand panel in current side"
-      : layoutCycleState === 1
-        ? "Expand panel to full width (or wait to restore)"
-        : "Collapse to original layout";
+  const layoutGlyph = layoutExpanded ? "↓" : "↑";
+  const layoutTitle = layoutExpanded
+    ? "Collapse to original layout"
+    : "Expand panel to full width";
   const layoutButtonClassName = [
     "talia-dv-tab__button",
     "talia-dv-tab__button--layout",
-    layoutCycleState === 1 ? "talia-dv-tab__button--layout-side-active" : "",
-    layoutCycleState === 2 || layoutCycleState === 3 ? "talia-dv-tab__button--layout-restore" : "",
+    layoutExpanded ? "talia-dv-tab__button--layout-restore" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -165,8 +124,9 @@ const TaliaDockviewTab = ({
   }, [panelApi, panelId]);
 
   const syncMaximizedState = React.useCallback(() => {
-    const currentlyMaximized = panelApi?.isMaximized?.() ?? false;
+    const currentlyMaximized = isDockviewPanelFullyExpanded(panelApi);
     setIsMaximized(currentlyMaximized);
+    setLayoutExpanded(currentlyMaximized);
   }, [panelApi]);
 
   const syncPausedState = React.useCallback(() => {
@@ -239,15 +199,6 @@ const TaliaDockviewTab = ({
   }, []);
 
   React.useEffect(() => {
-    return () => {
-      if (sideExpandTimerRef.current) {
-        window.clearTimeout(sideExpandTimerRef.current);
-        sideExpandTimerRef.current = null;
-      }
-    };
-  }, []);
-
-  React.useEffect(() => {
     if (!hasGroupActions) return;
     const syncGroupCycleState = () => {
       const registeredActions = window.__taliaPanelGroupActions || {};
@@ -298,106 +249,9 @@ const TaliaDockviewTab = ({
       return;
     }
     currentPanelApi?.setActive?.();
-    const currentGroupId = currentPanelApi?.group?.id;
-
-    if (layoutCycleState === 0) {
-      if (sideExpandTimerRef.current) {
-        window.clearTimeout(sideExpandTimerRef.current);
-        sideExpandTimerRef.current = null;
-      }
-      const sideGroupIds = getGroupIdsInSameVisualSide(dockviewApi, currentGroupId);
-      if (sideGroupIds && sideGroupIds.size > 0) {
-        const visibilitySnapshot = {};
-        (dockviewApi?.groups || []).forEach((group) => {
-          visibilitySnapshot[group.id] = !!group?.api?.isVisible;
-        });
-        layoutCycleRef.current.originalVisibility = visibilitySnapshot;
-        layoutCycleRef.current.panelId = targetPanelId;
-        (dockviewApi?.groups || []).forEach((group) => {
-          if (sideGroupIds.has(group.id)) {
-            // First step: isolate selected panel within its current left/right side container.
-            group?.api?.setVisible?.(group.id === currentGroupId);
-            return;
-          }
-          // Keep the opposite side unchanged.
-          const originalVisible = visibilitySnapshot[group.id];
-          group?.api?.setVisible?.(typeof originalVisible === 'boolean' ? originalVisible : true);
-        });
-        currentPanelApi?.setActive?.();
-        setLayoutCycleState(1);
-        sideExpandTimerRef.current = window.setTimeout(() => {
-          setLayoutCycleState((previous) => (previous === 1 ? 3 : previous));
-          sideExpandTimerRef.current = null;
-        }, SIDE_EXPAND_DECISION_TIMEOUT_MS);
-      } else {
-        // Only one visible group, stacked layout, or geometry not split left/right (e.g. Admin full width):
-        // side isolation is impossible — use Dockview maximize directly instead of an error banner.
-        layoutCycleRef.current.originalVisibility = null;
-        layoutCycleRef.current.panelId = targetPanelId;
-        if (dockviewApi?.hasMaximizedGroup?.() && !currentPanelApi?.isMaximized?.()) {
-          dockviewApi?.exitMaximizedGroup?.();
-        }
-        if (!currentPanelApi?.isMaximized?.()) {
-          currentPanelApi?.maximize?.();
-        }
-        setLayoutCycleState(2);
-      }
-    } else if (layoutCycleState === 1) {
-      if (sideExpandTimerRef.current) {
-        window.clearTimeout(sideExpandTimerRef.current);
-        sideExpandTimerRef.current = null;
-      }
-      const targetPanelApi =
-        (layoutCycleRef.current.panelId ? dockviewApi?.getPanel?.(layoutCycleRef.current.panelId)?.api : null)
-        || dockviewApi?.getPanel?.(targetPanelId)?.api;
-      if (!targetPanelApi) {
-        reportLayoutFailure(`Layout action failed: cannot resolve panel "${targetPanelId}" for maximize.`);
-        return;
-      }
-      targetPanelApi?.setActive?.();
-      if (dockviewApi?.hasMaximizedGroup?.() && !targetPanelApi?.isMaximized?.()) {
-        dockviewApi?.exitMaximizedGroup?.();
-      }
-      if (!targetPanelApi?.isMaximized?.()) {
-        targetPanelApi?.maximize?.();
-      }
-      layoutCycleRef.current.panelId = targetPanelId;
-      setLayoutCycleState(2);
-    } else {
-      if (sideExpandTimerRef.current) {
-        window.clearTimeout(sideExpandTimerRef.current);
-        sideExpandTimerRef.current = null;
-      }
-      const targetPanelApi =
-        (layoutCycleRef.current.panelId ? dockviewApi?.getPanel?.(layoutCycleRef.current.panelId)?.api : null)
-        || dockviewApi?.getPanel?.(targetPanelId)?.api;
-      if (!targetPanelApi) {
-        reportLayoutFailure(`Layout action failed: cannot resolve panel "${targetPanelId}" for restore.`);
-        return;
-      }
-      if (targetPanelApi?.isMaximized?.()) {
-        targetPanelApi?.exitMaximized?.();
-      }
-      if (dockviewApi?.hasMaximizedGroup?.()) {
-        dockviewApi?.exitMaximizedGroup?.();
-      }
-      const originalVisibility = layoutCycleRef.current.originalVisibility;
-      if (originalVisibility && typeof originalVisibility === 'object') {
-        (dockviewApi?.groups || []).forEach((group) => {
-          const previousValue = originalVisibility[group.id];
-          group?.api?.setVisible?.(typeof previousValue === 'boolean' ? previousValue : true);
-        });
-      }
-      const cyclePanelId = layoutCycleRef.current.panelId || targetPanelId;
-      const restoredPanel = cyclePanelId ? dockviewApi?.getPanel?.(cyclePanelId)?.api : null;
-      restoredPanel?.setActive?.();
-
-      layoutCycleRef.current.originalVisibility = null;
-      layoutCycleRef.current.panelId = null;
-      setLayoutCycleState(0);
-    }
-
-    setIsMaximized(currentPanelApi?.isMaximized?.() ?? false);
+    const expanded = toggleDockviewPanelFullWidth(currentPanelApi, dockviewApi);
+    setLayoutExpanded(expanded);
+    setIsMaximized(expanded);
     window.dispatchEvent(new CustomEvent(DOCKVIEW_MAXIMIZE_STATE_EVENT));
     window.requestAnimationFrame(syncMaximizedState);
   };

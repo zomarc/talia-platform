@@ -2053,6 +2053,8 @@ export const typeDefs = `#graphql
     holdDate: String
     requestedGuests: Int!
     namedGuests: Int!
+    """Final named guests at sailing (outcome). Prefer this for peer-prior rates."""
+    finalNamedGuests: Int
     sourceMr: Float
     taliaMr: Float
     sourceExpectedGuests: Int!

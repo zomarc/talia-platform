@@ -23,6 +23,7 @@ import SourceMrReviewContainer from './SourceMrReview';
 import TaliaMrMethodContainer from './TaliaMrMethod';
 import HistoricMrPathContainer from './HistoricMrPath';
 import MrRetrospectContainer from './MrRetrospect';
+import Mr02PeerMatchContainer from './Mr02PeerMatch';
 import PromoExplorerContainer from './PromoExplorer';
 import SailingDemandCompositionContainer from './SailingDemandComposition';
 import BookingProfileContainer from './BookingProfile';
@@ -631,7 +632,16 @@ export const componentRegistry = {
     supportsDataExport: true,
     showInReports: true,
     options: {
-      views: [VIEW_DENSITY, VIEW_SNAPSHOT, VIEW_DETAILS, VIEW_COLUMN_FILTERS, VIEW_MR_MODEL, VIEW_MR01_PRESET, VIEW_PROVENANCE],
+      views: [
+        VIEW_DENSITY,
+        VIEW_SNAPSHOT,
+        VIEW_DETAILS,
+        VIEW_COLUMN_FILTERS,
+        VIEW_TOOLTIP,
+        VIEW_MR_MODEL,
+        VIEW_MR01_PRESET,
+        VIEW_PROVENANCE,
+      ],
       operations: [],
     },
     filePath: 'src/components/focus-panels/GroupsExplorer/index.jsx'
@@ -788,6 +798,38 @@ export const componentRegistry = {
       operations: [],
     },
     filePath: 'src/components/focus-panels/MrRetrospect/index.jsx'
+  },
+  Mr02PeerMatch: {
+    component: Mr02PeerMatchContainer,
+    panelId: 'mr02-peer-match',
+    category: 'Tables',
+    title: 'MR02 Peer Match',
+    description: 'D006 peer-match ladder: client bands, matched historic peers, fallback reasons, and MR02 rate',
+    props: {},
+    tables: [
+      'reservation',
+      'agency',
+      'sw_etl_group',
+      'sw_etl_group_header',
+    ],
+    dataRequirements: 'Live target from reservation + agency; peer universe from sourceMrPath / sourceMrPathDays (trailing 36 months). group.select / sail.select set the target.',
+    events: {
+      emits: [GROUP_SELECT_EVENT],
+      respondsTo: [SAIL_SELECT_EVENT, SAIL_CLEAR_EVENT, GROUP_SELECT_EVENT, GROUP_CLEAR_EVENT]
+    },
+    supportsRefresh: true,
+    supportsDataExport: true,
+    showInReports: true,
+    options: {
+      views: [
+        VIEW_SNAPSHOT,
+        VIEW_DETAILS,
+        VIEW_FILTERS,
+        VIEW_PROVENANCE,
+      ],
+      operations: [],
+    },
+    filePath: 'src/components/focus-panels/Mr02PeerMatch/index.jsx'
   },
   PromoExplorer: {
     component: PromoExplorerContainer,

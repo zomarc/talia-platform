@@ -14,7 +14,11 @@ import {
   isNamedBooked,
   revenueEurOf,
 } from '../SailingDemandComposition/sailingDemandComposition.js';
-import { scoreWithModel, DEFAULT_MR_MODEL_ID } from '../../../lib/mrModels/index.js';
+import {
+  scoreWithModel,
+  DEFAULT_MR_MODEL_ID,
+  assessReviewPriority,
+} from '../../../lib/mrModels/index.js';
 import {
   evaluateGroupPerformance,
   isDistressedRemaining,
@@ -145,19 +149,37 @@ export const buildGroupsExplorerRows = (reservationRows = [], options = {}) => {
       : null;
 
     const modelId = options.modelId || DEFAULT_MR_MODEL_ID;
+    const status = bucket.offer_pax > reservedPax ? 'OF' : (reservedPax > 0 ? 'BK' : 'OF');
+    const agency = bucket.agency_id ? agenciesById.get(String(bucket.agency_id)) : null;
+    const scoreParams = modelId === 'MR02'
+      ? (options.mr02Params || {})
+      : (options.mr01Params || {
+        useSourceNudge: options.useSourceNudge !== false,
+      });
     const scored = scoreWithModel(modelId, {
-      status: bucket.offer_pax > reservedPax ? 'OF' : (reservedPax > 0 ? 'BK' : 'OF'),
+      status,
       requested: requestedPax,
       named: reservedPax,
       probability: sourceMr,
       distressedSailing,
-    }, options.mr01Params || {
-      useSourceNudge: options.useSourceNudge !== false,
-    });
+      groupId: bucket.group_id,
+      agency_id: bucket.agency_id,
+      market: agency?.market || options.market || null,
+      product: options.product || null,
+      sailDate: bucket.sail_date_from,
+      dtd: options.dtd,
+      size: requestedCabins,
+      requestedCabins,
+      peerPrior: options.peerPriorByGroup?.[bucket.group_id]
+        ?? options.peerPriorByGroup?.[bucket.group_key]
+        ?? null,
+      peerPool: options.peerPool || null,
+    }, scoreParams);
     const mr = {
       talia_mr: scored.rate ?? scored.talia_mr,
       source_mr: scored.source_mr,
       reasons: scored.reasons,
+      peer: scored.peer || null,
     };
 
     const impact = evaluateGroupPerformance({
@@ -170,7 +192,6 @@ export const buildGroupsExplorerRows = (reservationRows = [], options = {}) => {
       sellableRemainingPct: options.sellableRemainingPct,
     });
 
-    const agency = bucket.agency_id ? agenciesById.get(String(bucket.agency_id)) : null;
     const statusBits = [...bucket.statuses.entries()]
       .sort((a, b) => b[1] - a[1])
       .slice(0, 3)
@@ -182,6 +203,7 @@ export const buildGroupsExplorerRows = (reservationRows = [], options = {}) => {
       group_id: bucket.group_id,
       agency_id: bucket.agency_id,
       agency_name: agency?.agency_name || agency?.name || '',
+      market: agency?.market || null,
       sail_code: [...bucket.sail_codes][0] || '',
       sail_codes: [...bucket.sail_codes],
       ship_code: [...bucket.ship_codes][0] || '',
@@ -199,6 +221,20 @@ export const buildGroupsExplorerRows = (reservationRows = [], options = {}) => {
       has_named_booked: reservedPax > 0,
       mr_reasons: mr.reasons,
       mr_reason: mr.reasons.join(' · '),
+      mr_peer_level: mr.peer?.matchLevel ?? null,
+      mr_peer_sample: mr.peer?.sampleSize ?? null,
+      mr_peer_label: mr.peer?.matchLabel ?? null,
+      mr_review_priority: modelId === 'MR02'
+        ? assessReviewPriority({
+          recommendedRate: mr.talia_mr,
+          sourceRate: mr.source_mr,
+          unnamedAllocation: Math.max(0, requestedCabins - reservedCabins),
+          dtd: options.dtd,
+          sampleSize: mr.peer?.sampleSize,
+          matchLevel: mr.peer?.matchLevel,
+          occupancy: options.occupancy ?? null,
+        })
+        : null,
       potential_pax: Math.round(impact.potential_pax),
       cabins_at_risk: Math.round(impact.cabins_at_risk),
       value_at_risk: Math.round(impact.value_at_risk),
@@ -246,8 +282,35 @@ export const indexAgenciesById = (agencies = []) => {
   return map;
 };
 
+/**
+ * Compact table label for agency_name — drop redundant ID / AGENCY suffixes and
+ * trailing numeric codes so data columns keep horizontal priority.
+ */
+export const formatCompactAgencyName = (name) => {
+  let s = String(name ?? '').trim();
+  if (!s) return '';
+  s = s.replace(/\s+AGENCY\s+ID\s*$/i, '');
+  s = s.replace(/\s+AGENCY\s*$/i, '');
+  s = s.replace(/\s+ID\s*$/i, '');
+  s = s.replace(/\s+\d{4,}\s*$/g, '');
+  s = s.replace(/\s+-\s*[A-Z]{2,3}\s*$/i, '');
+  s = s.replace(/\s+/g, ' ').trim();
+  return s;
+};
+
+/** Clean + hard-truncate agency label for compact Group stack (default 20 chars). */
+export const truncateCompactAgencyName = (name, maxChars = 20) => {
+  const cleaned = formatCompactAgencyName(name);
+  if (!cleaned) return '';
+  const limit = Math.max(1, Number(maxChars) || 20);
+  if (cleaned.length <= limit) return cleaned;
+  return `${cleaned.slice(0, limit)}…`;
+};
+
 export default {
   buildGroupsExplorerRows,
   buildGroupsExplorerSnapshot,
   indexAgenciesById,
+  formatCompactAgencyName,
+  truncateCompactAgencyName,
 };

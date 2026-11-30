@@ -12,10 +12,14 @@ export {
   MR_MODEL_CHOICE_LABELS,
   MR00_ID,
   MR01_ID,
+  MR02_ID,
   SR00_ID,
   MR01_DEFAULT_PARAMS,
   MR01_PRESETS,
   mergeMr01Params,
+  MR02_DEFAULT_PARAMS,
+  MR02_PRESETS,
+  mergeMr02Params,
 } from './registry.js';
 
 export {
@@ -27,3 +31,55 @@ export {
   summarizeModelAccuracy,
   buildAccuracyLeaderboard,
 } from './accuracy.js';
+
+export {
+  DTD_BANDS,
+  SIZE_BANDS,
+  dtdBand,
+  sizeBand,
+  departurePeriodBand,
+  deriveMatchKeys,
+  resolvePeerPrior,
+  weightedPeerRate,
+  peerMatchesLevel,
+  productsCompatible,
+  statusCompatible,
+  OPEN_STATUS_FAMILY,
+  LEVEL_DEFS,
+} from './mr02PeerLadder.js';
+
+export {
+  observationFromHistoricHold,
+  buildPeerPool,
+  filterPeerPoolByHistory,
+  peerPriorForHold,
+  attachPeerPriorsToDays,
+} from './mr02PeerPool.js';
+
+export {
+  assessReviewPriority,
+  rankReviewQueue,
+  PRIORITY_LEVELS,
+  PRIORITY_DEFAULT_THRESHOLDS,
+} from './mr02Prioritisation.js';
+
+export {
+  assessStepCDeviation,
+  buildStepCFlags,
+  STEP_C_DEFAULTS,
+} from './mr02StepC.js';
+
+export {
+  CABIN_PHASE_REQUIRED_FIELDS,
+  cabinPhaseReadiness,
+  recommendedUnnamedPr,
+  seawareExpectedCabins,
+} from './mr02CabinPhase.js';
+
+export {
+  scoreHoldWithPeers,
+  buildModelPathPoints,
+  compareModelsOnHolds,
+  sweepMr02MinSample,
+  sweepMr02Recency,
+} from './mr02Backtest.js';

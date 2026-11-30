@@ -25,16 +25,17 @@ export const VIEW_SOURCE_NUDGE = {
   type: 'boolean',
   default: true,
 };
-/** Active MR model for scoring panels (MR00 / MR01 / SR00). */
+/** Active MR model for scoring panels (MR00 / MR01 / MR02 / SR00). */
 export const VIEW_MR_MODEL = {
   id: 'mrModel',
   label: 'MR model',
   type: 'choice',
-  choices: ['MR00', 'MR01', 'SR00'],
+  choices: ['MR00', 'MR01', 'MR02', 'SR00'],
   default: 'MR01',
   choiceLabels: {
     MR00: 'MR00 · Flat 50%',
     MR01: 'MR01 · Talia',
+    MR02: 'MR02 · Peer prior',
     SR00: 'SR00 · Source rate',
   },
 };
@@ -52,19 +53,20 @@ export const VIEW_MR01_PRESET = {
   },
 };
 /**
- * Retrospect compare: which models to overlay (comma-separated ids).
- * Default all three reference models.
+ * Retrospect compare: which models to overlay.
+ * Default all four reference models (includes MR02 peer prior).
  */
 export const VIEW_MR_COMPARE = {
   id: 'mrCompare',
   label: 'Compare models',
   type: 'choice',
-  choices: ['all', 'MR01', 'MR00+MR01', 'MR01+SR00'],
+  choices: ['all', 'MR01', 'MR00+MR01', 'MR01+MR02', 'MR01+SR00'],
   default: 'all',
   choiceLabels: {
-    all: 'MR00 + MR01 + SR00',
+    all: 'MR00 + MR01 + MR02 + SR00',
     MR01: 'MR01 only',
     'MR00+MR01': 'MR00 + MR01',
+    'MR01+MR02': 'MR01 + MR02',
     'MR01+SR00': 'MR01 + SR00',
   },
 };
@@ -76,6 +78,13 @@ export const VIEW_PROVENANCE = {
   type: 'boolean',
   default: false,
   minRole: 'ADMIN',
+};
+/** Plain-language how-to for anyone who can open the panel. Off by default; Views → User guide. */
+export const VIEW_USER_GUIDE = {
+  id: 'userGuide',
+  label: 'User guide',
+  type: 'boolean',
+  default: false,
 };
 export const VIEW_FILTERS = { id: 'filters', label: 'Filters', type: 'boolean', default: true };
 export const VIEW_COLUMN_FILTERS = { id: 'columnFilters', label: 'Column filters', type: 'boolean', default: true };
@@ -297,6 +306,7 @@ const VIEW_MENU_ORDER = [
   'graph',
   'details',
   'tableFit',
+  'userGuide',
   'provenance',
   'totals',
   'legends',
@@ -462,7 +472,16 @@ export const DEFAULT_COMPONENT_OPTIONS = {
     operations: [],
   },
   'groups-explorer': {
-    views: [VIEW_DENSITY, VIEW_SNAPSHOT, VIEW_DETAILS, VIEW_COLUMN_FILTERS, VIEW_MR_MODEL, VIEW_MR01_PRESET, VIEW_PROVENANCE],
+    views: [
+      VIEW_DENSITY,
+      VIEW_SNAPSHOT,
+      VIEW_DETAILS,
+      VIEW_COLUMN_FILTERS,
+      VIEW_TOOLTIP,
+      VIEW_MR_MODEL,
+      VIEW_MR01_PRESET,
+      VIEW_PROVENANCE,
+    ],
     operations: [],
   },
   'source-mr-review': {
@@ -525,6 +544,15 @@ export const DEFAULT_COMPONENT_OPTIONS = {
       VIEW_MR_MODEL,
       VIEW_MR01_PRESET,
       VIEW_MR_COMPARE,
+      VIEW_PROVENANCE,
+    ],
+    operations: [],
+  },
+  'mr02-peer-match': {
+    views: [
+      VIEW_SNAPSHOT,
+      VIEW_DETAILS,
+      VIEW_FILTERS,
       VIEW_PROVENANCE,
     ],
     operations: [],
@@ -621,6 +649,13 @@ const appendTableFitView = (views, componentId) => {
   return [...list, VIEW_TABLE_FIT];
 };
 
+/** Every report gets Views → User guide (plain-language how-to). */
+const appendUserGuideView = (views) => {
+  const list = Array.isArray(views) ? views : [];
+  if (list.some((view) => view?.id === 'userGuide')) return list;
+  return [...list, VIEW_USER_GUIDE];
+};
+
 export const getComponentOptionsCatalog = (componentId, registryOptions = null) => {
   const key = String(componentId || '');
   const fromRegistry = registryOptions && typeof registryOptions === 'object' ? registryOptions : null;
@@ -628,7 +663,7 @@ export const getComponentOptionsCatalog = (componentId, registryOptions = null) 
   const declared = Array.isArray(fromRegistry?.views) ? fromRegistry.views : (fallback.views || []);
   const views = declared.length > 0 ? declared : (UNCONFIGURED_REPORT_VIEWS[key] || []);
   return {
-    views: sortComponentViews(appendTableFitView(views, key)),
+    views: sortComponentViews(appendUserGuideView(appendTableFitView(views, key))),
     operations: Array.isArray(fromRegistry?.operations) ? fromRegistry.operations : (fallback.operations || []),
   };
 };

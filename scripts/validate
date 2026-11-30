@@ -2769,7 +2769,18 @@ REMOTE
   if [[ "$disk" == *"unmounted"* || -z "$disk" ]]; then
     echo -e "${YELLOW}UNMOUNTED${NC}"
   else
-    echo -e "${GREEN}OK${NC}  ${DIM}${disk}${NC}"
+    # findmnt USE% is last field (e.g. "/mnt/talia-data 125G 117G 2%")
+    local disk_pct
+    disk_pct=$(printf '%s' "$disk" | grep -oE '[0-9]+%' | tail -1 | tr -d '%' || true)
+    if [[ "$disk_pct" =~ ^[0-9]+$ ]] && (( disk_pct >= 90 )); then
+      echo -e "${RED}FAIL ${disk_pct}% full${NC}  ${DIM}${disk}${NC}"
+      echo -e "${indent}${RED}  Postgres will crash (no space left). Truncate Docker logs / run scripts/mvp-disk-guard.sh${NC}"
+    elif [[ "$disk_pct" =~ ^[0-9]+$ ]] && (( disk_pct >= 80 )); then
+      echo -e "${YELLOW}WARN ${disk_pct}% full${NC}  ${DIM}${disk}${NC}"
+      echo -e "${indent}${YELLOW}  Data disk filling — check Docker *-json.log under ${MVP_DATA_MOUNT}/docker/containers${NC}"
+    else
+      echo -e "${GREEN}OK${NC}  ${DIM}${disk}${NC}"
+    fi
   fi
   [[ -n "$docker_root" ]] && echo -e "${indent}Docker root: ${DIM}${docker_root}${NC}"
 

@@ -204,9 +204,29 @@ export const buildSourceMrPath = ({
     .filter((row) => row.highlighted)
     .sort(byGap)
     .slice(0, HIGHLIGHT_LIMIT);
-  const groups = [...scoredAll]
-    .sort(byGap)
-    .slice(0, 500);
+  // Peer Match + Path UI share this list. Prefer materialised OF/BK outcomes for
+  // prior seeding. QT quotes stay as a small demand-indicator slice only.
+  const isQuote = (row) => {
+    const st = String(row.status || row.currentStatus || '').toUpperCase();
+    return st === 'QT' || st === 'QUOTE' || st === 'QUOT';
+  };
+  const withOutcome = scoredAll
+    .filter((row) => Number(row.finalNamedGuests) > 0 && !isQuote(row))
+    .sort((a, b) => (
+      Number(b.finalNamedGuests) - Number(a.finalNamedGuests)
+      || byGap(a, b)
+    ));
+  const otherNonQuote = scoredAll
+    .filter((row) => Number(row.finalNamedGuests) <= 0 && !isQuote(row))
+    .sort(byGap);
+  const quotesDemandOnly = scoredAll
+    .filter((row) => isQuote(row))
+    .sort(byGap);
+  const groups = [
+    ...withOutcome.slice(0, 400),
+    ...otherNonQuote.slice(0, 50),
+    ...quotesDemandOnly.slice(0, 50),
+  ];
 
   const totals = scored.reduce((sum, row) => {
     sum.source += row.sourceExpectedGuests;

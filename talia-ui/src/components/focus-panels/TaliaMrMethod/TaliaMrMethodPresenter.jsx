@@ -325,6 +325,13 @@ const TaliaMrMethodPresenter = ({
             <h3 className="talia-mr-method__heading">
               {worked ? `${worked.title} · ${worked.sailing}` : 'Steps'}
             </h3>
+            {modelId === 'MR02' && steps.some((item) => item.id === 'peer-prior-fallback') ? (
+              <div className="talia-callout" role="note">
+                MR02 needs a historic peer pool for Step A/B. This Method panel only shows the
+                arithmetic on the current book — open the <strong>MR02 Peer Match</strong> report
+                to run the ladder, see client bands, matched peers, and fallback reasons.
+              </div>
+            ) : null}
             <ol className="talia-mr-method__steps">
               {steps.map((item) => (
                 <li
@@ -335,7 +342,11 @@ const TaliaMrMethodPresenter = ({
                     <span>{item.title}</span>
                     <span>{formatMrPctPrecise(item.rate)}</span>
                   </p>
-                  <p>{item.sentence}</p>
+                  <p>
+                    {modelId === 'MR02' && item.id === 'peer-prior-fallback'
+                      ? 'No peer pool on this Method view — using provisional 50%. Run MR02 Peer Match for the historic ladder.'
+                      : item.sentence}
+                  </p>
                 </li>
               ))}
             </ol>
@@ -380,7 +391,7 @@ const TaliaMrMethodPresenter = ({
               A sailing selection arrives as talia:sail.select. The group rows are the reservation for that sail code.
               The worked examples, when nothing is selected, are group 28657 and group 55576 from stg.SW_ETL_GROUPS,
               stg.SW_ETL_GROUP_HEADER, and stg.SW_ETL_GROUP_SHIP_REQUEST, frozen on 10 February 2025.
-              Active model {modelId}. MR01 is explainTaliaMaterialisation (Views → MR model / MR01 preset).
+              Active model {modelId}. MR01 is explainTaliaMaterialisation; MR02 is the D006 peer-match prior (Views → MR model / MR01 preset).
               The source rate is never copied as the published result.
             </p>
           </ReportProvenance>

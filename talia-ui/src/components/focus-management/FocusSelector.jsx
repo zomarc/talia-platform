@@ -3,9 +3,10 @@
  * User interface for selecting and switching between focuses
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useFocusManagement } from '../../hooks/useFocusManagement';
 import { useSupabaseAuth } from '../../contexts/SupabaseAuthContext';
+import { filterFocusesByQuery, sidebarQueryTokens } from '../../lib/sidebarSearch.js';
 
 function reorderUpdates(list, fromId, toId) {
   const ids = list.map((focus) => focus.id);
@@ -101,7 +102,7 @@ function FocusOrderRow({
   );
 }
 
-const FocusSelector = ({ onFocusChange, onSaveCurrentLayout }) => {
+const FocusSelector = ({ onFocusChange, onSaveCurrentLayout, filterQuery = '' }) => {
   const { user } = useSupabaseAuth();
   const {
     focuses,
@@ -123,6 +124,7 @@ const FocusSelector = ({ onFocusChange, onSaveCurrentLayout }) => {
   const [restOpen, setRestOpen] = useState(false);
   const [retiredOpen, setRetiredOpen] = useState(false);
   const [draggingId, setDraggingId] = useState(null);
+  const filtering = sidebarQueryTokens(filterQuery).length > 0;
 
   const handleFocusSelect = async (focusId) => {
     await loadFocus(focusId);
@@ -179,10 +181,19 @@ const FocusSelector = ({ onFocusChange, onSaveCurrentLayout }) => {
     }
   };
 
-  const starredIds = new Set(favoriteFocuses.map((focus) => focus.id || focus.taliaFocusId));
-  const retiredFocuses = focuses.filter((focus) => focus.isLegacy === true);
-  const primaryFocuses = favoriteFocuses.filter((focus) => focus.isLegacy !== true);
-  const additionalFocuses = focuses.filter((focus) => focus.isLegacy !== true && !starredIds.has(focus.id));
+  const visibleFocuses = filterFocusesByQuery(focuses, filterQuery);
+  const visibleFavorites = filterFocusesByQuery(favoriteFocuses, filterQuery);
+  const starredIds = new Set(visibleFavorites.map((focus) => focus.id || focus.taliaFocusId));
+  const retiredFocuses = visibleFocuses.filter((focus) => focus.isLegacy === true);
+  const primaryFocuses = visibleFavorites.filter((focus) => focus.isLegacy !== true);
+  const additionalFocuses = visibleFocuses.filter((focus) => focus.isLegacy !== true && !starredIds.has(focus.id));
+
+  useEffect(() => {
+    if (!filtering) return;
+    if (primaryFocuses.length) setStarredOpen(true);
+    if (additionalFocuses.length) setRestOpen(true);
+    if (retiredFocuses.length) setRetiredOpen(true);
+  }, [filtering, primaryFocuses.length, additionalFocuses.length, retiredFocuses.length]);
 
   if (loading) {
     return (
@@ -269,8 +280,11 @@ const FocusSelector = ({ onFocusChange, onSaveCurrentLayout }) => {
       )}
 
       <div className="dashboard-focus-selector__sections">
+        {filtering && primaryFocuses.length === 0 && additionalFocuses.length === 0 && retiredFocuses.length === 0 && (
+          <div className="dashboard-focus-section__empty">No matching focuses.</div>
+        )}
         {/* Current Focus - Compact */}
-        {currentFocus && (
+        {currentFocus && !filtering && (
           <div className="dashboard-focus-section">
             <div 
               className={`dashboard-focus-item dashboard-focus-item--current ${currentFocus.isLegacy ? 'dashboard-focus-item--legacy' : ''}`}
@@ -316,6 +330,7 @@ const FocusSelector = ({ onFocusChange, onSaveCurrentLayout }) => {
           </div>
         )}
 
+        {(!filtering || primaryFocuses.length > 0) && (
         <div className="dashboard-focus-section">
           <button
             type="button"
@@ -348,6 +363,7 @@ const FocusSelector = ({ onFocusChange, onSaveCurrentLayout }) => {
             </div>
           )}
         </div>
+        )}
 
         {/* Recently Used Focuses - TODO: Implement in Talia system */}
         {/* {recentlyUsedFocuses.length > 0 && (
@@ -379,6 +395,7 @@ const FocusSelector = ({ onFocusChange, onSaveCurrentLayout }) => {
           </div>
         )} */}
 
+        {(!filtering || additionalFocuses.length > 0) && (
         <div className={`dashboard-focus-section ${restOpen ? 'dashboard-focus-section--scrollable' : ''}`}>
           <button
             type="button"
@@ -408,7 +425,9 @@ const FocusSelector = ({ onFocusChange, onSaveCurrentLayout }) => {
           </div>
           )}
         </div>
+        )}
 
+        {(!filtering || retiredFocuses.length > 0) && (
         <div className="dashboard-focus-section">
           <button
             type="button"
@@ -442,6 +461,7 @@ const FocusSelector = ({ onFocusChange, onSaveCurrentLayout }) => {
             </div>
           )}
         </div>
+        )}
       </div>
     </div>
   );

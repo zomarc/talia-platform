@@ -15,12 +15,24 @@ import { getTaliaVersionDisplayLabel } from '../config/taliaVersion';
 import { trackedFetchGraphql } from '../services/data/trackedGraphql';
 import {
   applyInstanceBrowserChrome,
+  isHotUiDeploy,
   normalizeInstanceLabel,
-  resolveDeployInstanceLabel,
+  resolveDeployInstanceManifest,
   resolveEnvInstanceLabel,
 } from '../lib/instanceIdentity';
 import { IconApp, IconChevron, IconWrench } from './shared/StatusBarIcons';
 import '../styles/mode-selector.css';
+
+const formatDeployedAtLabel = (iso) => {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  try {
+    return `${date.toISOString().replace('T', ' ').replace(/\.\d{3}Z$/, ' UTC')}`;
+  } catch {
+    return iso;
+  }
+};
 
 const resolveGraphqlEndpoint = () => {
   const fromEnv = import.meta.env.VITE_GRAPHQL_ENDPOINT;
@@ -53,6 +65,7 @@ const ModeSelector = ({ currentMode, onModeChange }) => {
   const [showDevDropdown, setShowDevDropdown] = useState(false);
   const [showSourceDropdown, setShowSourceDropdown] = useState(false);
   const [source, setSource] = useState(() => resolveEnvInstanceLabel());
+  const [deployManifest, setDeployManifest] = useState(null);
   const [userRole, setUserRole] = useState(() => normalizeRole(GraphQLUtils.getUserRole() || 'USER'));
   const [uiHost, setUiHost] = useState(() => readUiHostInfo());
   const [graphqlEndpoint, setGraphqlEndpoint] = useState(() => resolveGraphqlEndpoint());
@@ -66,8 +79,10 @@ const ModeSelector = ({ currentMode, onModeChange }) => {
   // deployed to, even if VITE_ENVIRONMENT was baked for another target (e.g. same dist to MVP).
   useEffect(() => {
     let cancelled = false;
-    resolveDeployInstanceLabel().then((label) => {
-      if (cancelled || !label) return;
+    resolveDeployInstanceManifest().then((manifest) => {
+      if (cancelled) return;
+      setDeployManifest(manifest);
+      const label = manifest?.deployTarget || resolveEnvInstanceLabel();
       const normalized = normalizeInstanceLabel(label) || label;
       setSource(normalized);
       applyInstanceBrowserChrome(normalized);
@@ -136,6 +151,8 @@ const ModeSelector = ({ currentMode, onModeChange }) => {
   }, [showSourceDropdown, probeConnection]);
 
   const versionLabel = getTaliaVersionDisplayLabel();
+  const hotDeploy = isHotUiDeploy(deployManifest);
+  const deployedAtLabel = formatDeployedAtLabel(deployManifest?.deployedAt);
 
   const sourceClassKey = ['local', 'staging', 'mvp', 'production'].includes(source) ? source : 'unknown';
 
@@ -257,6 +274,11 @@ const ModeSelector = ({ currentMode, onModeChange }) => {
               <span className="mode-selector__version-label">v</span>
               <span className="mode-selector__version-value">{versionLabel}</span>
             </span>
+            {hotDeploy && (
+              <span className="mode-selector__hot-badge" title={deployedAtLabel ? `UI hot-deployed ${deployedAtLabel}` : 'UI hot deploy'}>
+                hot
+              </span>
+            )}
             <span className="mode-selector__source-chevron" aria-hidden="true">
               <IconChevron open={showSourceDropdown} />
             </span>
@@ -296,6 +318,19 @@ const ModeSelector = ({ currentMode, onModeChange }) => {
                         {source}
                       </span>
                       <span className="mode-selector__source-muted"> v{versionLabel}</span>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>UI deploy</dt>
+                    <dd>
+                      {hotDeploy ? (
+                        <span className="mode-selector__hot-badge mode-selector__hot-badge--inline">hot</span>
+                      ) : (
+                        <span className="mode-selector__source-muted">{deployManifest?.deployMode || 'build'}</span>
+                      )}
+                      {deployedAtLabel ? (
+                        <span className="mode-selector__source-muted"> · {deployedAtLabel}</span>
+                      ) : null}
                     </dd>
                   </div>
                   <div>

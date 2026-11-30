@@ -948,6 +948,77 @@ const registerTableInstance = (table, baseColumns = null, ids = {}) => {
   tableInstances.add(table);
 };
 
+/**
+ * Tabulator’s Tooltip module portals `.tabulator-tooltip` to document.body and
+ * only clears on mouseout *before* the popup exists — once open, it waits for
+ * click/scroll/resize/Esc. Switching Display (table → diagram) or leaving the
+ * header leaves a pale floating label stuck over the canvas. Fix at the
+ * Tabulator framework layer for every report table.
+ */
+let tabulatorTooltipMouseoutPatched = false;
+
+export function dismissTabulatorNativeTooltips(table = null) {
+  try {
+    const tip = table?.modules?.tooltip;
+    if (tip) {
+      clearTimeout(tip.timeout);
+      tip.timeout = null;
+      if (tip.popupInstance) {
+        try {
+          tip.popupInstance.hide(true);
+        } catch {
+          /* destroy races */
+        }
+        tip.popupInstance = null;
+      }
+    }
+  } catch {
+    /* module may already be gone */
+  }
+  if (typeof document === 'undefined') return;
+  document.querySelectorAll(
+    'body > .tabulator-tooltip, body > .tabulator-popup-container.tabulator-tooltip, .tabulator-tooltip'
+  ).forEach((el) => {
+    try {
+      el.remove();
+    } catch {
+      /* noop */
+    }
+  });
+}
+
+function patchTabulatorTooltipMouseout(table) {
+  if (tabulatorTooltipMouseoutPatched) return;
+  const tip = table?.modules?.tooltip;
+  if (!tip) return;
+  const proto = Object.getPrototypeOf(tip);
+  if (!proto || typeof proto.mouseoutCheck !== 'function') return;
+  proto.mouseoutCheck = function mouseoutCheckAlwaysClear() {
+    // Upstream only clears the delay timer before the popup opens; once open,
+    // mouseout is a no-op. Always dismiss so tips cannot stick.
+    if (typeof this.clearPopup === 'function') {
+      this.clearPopup();
+    }
+    this.popupInstance = null;
+    dismissTabulatorNativeTooltips(this.table);
+  };
+  tabulatorTooltipMouseoutPatched = true;
+}
+
+function bindTabulatorTooltipDismiss(table) {
+  if (!table || typeof table.on !== 'function') return;
+  patchTabulatorTooltipMouseout(table);
+  const meta = tableMeta.get(table);
+  if (meta?.tooltipDismissBound) return;
+  if (meta) meta.tooltipDismissBound = true;
+  const dismiss = () => dismissTabulatorNativeTooltips(table);
+  table.on('headerMouseOut', dismiss);
+  table.on('cellMouseOut', dismiss);
+  table.on('scrollVertical', dismiss);
+  table.on('scrollHorizontal', dismiss);
+  table.on('dataLoading', dismiss);
+}
+
 const getWrappedTabulatorClass = () => {
   ensureLayoutListenerBound();
   if (wrappedTabulatorClass) return wrappedTabulatorClass;
@@ -1000,11 +1071,14 @@ const getWrappedTabulatorClass = () => {
       // Apply layout mode immediately so newly opened reports honor global mode.
       applyLayoutModeToTable(this);
 
+      bindTabulatorTooltipDismiss(this);
+
       this.on?.('tableBuilt', () => {
         const currentMeta = tableMeta.get(this);
         if (currentMeta) {
           currentMeta.isBuilt = true;
         }
+        bindTabulatorTooltipDismiss(this);
         applyLayoutModeToTable(this, { force: isTableHostVisible(this) });
         scheduleTabulatorLayoutRefresh(this);
         applyTabulatorColumnTotalsForTable(this);
@@ -1049,6 +1123,7 @@ const getWrappedTabulatorClass = () => {
         tableMeta.set(this, meta);
       });
       this.on?.('tableDestroyed', () => {
+        dismissTabulatorNativeTooltips(this);
         const gone = tableMeta.get(this);
         if (gone?.scrollHolder && gone.onHolderScroll) {
           gone.scrollHolder.removeEventListener('scroll', gone.onHolderScroll);

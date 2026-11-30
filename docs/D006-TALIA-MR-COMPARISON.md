@@ -104,13 +104,13 @@ Map of D006 content to what must be built (aligned with matrix **R019–R023**).
 
 | D006 theme | Requirement | Matrix | Status |
 |------------|-------------|--------|--------|
-| Historic period / DTD snapshots | Point-in-time cabins blocked vs final materialised at DTD checkpoints; unique ID once per DTD | R019 samples, R020 baseline | **Not built** as calculator; extract/path infrastructure exists for related review |
-| Match bands (DTD, departure period, size) | Codify bands; store on candidates | R020–R021 | **Not built** |
-| Fallback Levels 1–8 | Deterministic broaden sequence; record level used | R021 | **Not built** |
-| Min sample size | Configurable threshold (start from 4; validate) | R021 | **Not built** |
-| Steps A–D (volume, production, recency, combine) | Weighted historic PR + production temper + Seaware conversion | R020 | **Not built** |
-| Lifecycle signals (deposit, OF→BK, releases, naming vs lead time) | Dynamic reassessment inputs | R022 | **Not built** (Talia uses live naming/status only) |
-| Current vs Recommended | Controller queue: highlight material gaps with reasons | R023 | **Not built** |
+| Historic period / DTD snapshots | Point-in-time cabins blocked vs final materialised at DTD checkpoints; unique ID once per DTD | R019 samples, R020 baseline | **MR02 guest proxy** (D018) — cabin @ DTD still Phase 2 |
+| Match bands (DTD, departure period, size) | Codify bands; store on candidates | R020–R021 | **Shipped** in `mr02PeerLadder.js` |
+| Fallback Levels 1–8 | Deterministic broaden sequence; record level used | R021 | **Shipped** (MR02) |
+| Min sample size | Configurable threshold (start from 4; validate) | R021 | **Shipped** (`minSample` + backtest sweep) |
+| Steps A–D (volume, production, recency, combine) | Weighted historic PR + production temper + Seaware conversion | R020 | **A/B + weights shipped**; Seaware cabin conversion stubbed (D019) |
+| Lifecycle signals (deposit, OF→BK, releases, naming vs lead time) | Dynamic reassessment inputs | R022 | Partial (status/size/named refresh = Step B) |
+| Current vs Recommended | Controller queue: highlight material gaps with reasons | R023 | **Advise-only** prioritisation module (D019) |
 | Distortion (e.g. crisis seasons) | Configurable exclusions after baseline works | — | **Deferred** (D006 notes post-config) |
 | Back-test | Replay on historic data; tune bands/weights/threshold | R019 | **Required before** trusting recommendations |
 

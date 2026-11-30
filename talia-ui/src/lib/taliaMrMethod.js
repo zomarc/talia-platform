@@ -11,7 +11,7 @@ import { scoreWithModel } from './mrModels/registry.js';
 
 export const FEED_THROUGH_LABEL = '10 February 2025';
 
-export const TALIA_MR_LEAD = 'MR01 (Talia) estimates how many requested group guests will be named. It starts from an even prior, then gives most of the weight to guests already named at that point in time. The source rate nudges the result by default (Views → MR01 preset can turn that off). Expected guests are the request times this rate. Cancelled holds contribute 0 forward. Switch models in Views → MR model (MR00 flat 50%, SR00 source rate).';
+export const TALIA_MR_LEAD = 'MR01 (Talia) estimates how many requested group guests will be named. It starts from an even prior, then gives most of the weight to guests already named at that point in time. The source rate nudges the result by default (Views → MR01 preset can turn that off). MR02 replaces that flat prior with a peer-match historic rate (D006 Step A/B ladder, guest-grain proxy). Expected guests are the request times this rate. Cancelled holds contribute 0 forward. Switch models in Views → MR model (MR00 flat 50%, MR02 peer prior, SR00 source rate).';
 
 export const TALIA_MR_SOURCES = [
   {

@@ -9,12 +9,18 @@
  * Policy:
  * - internal (talia_graphql): optimistic — allow until proven down
  * - external (B2B, etc.): strict — allow only after a successful probe
+ *
+ * Probe hardening:
+ * - Internal GraphQL/Synapse use a longer timeout than B2B fail-fast.
+ * - Optimistic sources require consecutive probe failures before sticky-down.
+ * - Failed probes schedule a short recovery re-probe (not only the 60s tick).
+ * - Retry paths call ensureCanRefresh() so a probe runs before re-fetch.
  */
 
 import {
   DIRECT_B2B_DEFAULT_ENDPOINT,
   DIRECT_B2B_FAIL_FAST_MS,
-} from '../lib/directB2bFailFast';
+} from '../lib/directB2bFailFast.js';
 
 export const SOURCE_IDS = Object.freeze({
   TALIA_GRAPHQL: 'talia_graphql',
@@ -35,6 +41,13 @@ export const B2B_WRITE_ALIASES = Object.freeze([
   SOURCE_IDS.B2B_WRITE,
   'celestyal_b2b_api',
 ]);
+
+/** Internal app API / Synapse-via-Talia probe abort (B2B stays at DIRECT_B2B_FAIL_FAST_MS). */
+export const TALIA_INTERNAL_PROBE_TIMEOUT_MS = 10_000;
+/** Optimistic sources: soft-fail until this many consecutive probe failures. */
+export const OPTIMISTIC_PROBE_FAILURES_BEFORE_DOWN = 3;
+/** After a failed probe, re-check sooner than PROBE_INTERVAL_MS. */
+export const PROBE_RECOVERY_MS = 5_000;
 
 const PROBE_INTERVAL_MS = 60_000;
 const CATALOG_REFRESH_MS = 5 * 60_000;
@@ -108,6 +121,7 @@ const createStatus = (def, overrides = {}) => ({
   endpoint: def.endpoint || null,
   checked: false,
   available: false,
+  consecutiveFailures: 0,
   detail: 'Status pending.',
   lastChecked: null,
   ...overrides,
@@ -119,6 +133,48 @@ const normalizeSourceIds = (sourceIds) => {
   return list.map((id) => String(id || '').trim()).filter(Boolean);
 };
 
+export const probeTimeoutMsForSource = (sourceId) => {
+  if (sourceId === SOURCE_IDS.B2B_READ || sourceId === SOURCE_IDS.B2B_WRITE) {
+    return DIRECT_B2B_FAIL_FAST_MS;
+  }
+  return TALIA_INTERNAL_PROBE_TIMEOUT_MS;
+};
+
+/**
+ * Pure probe outcome → availability for unit tests and #applyProbeOutcome.
+ */
+export const resolveProbeAvailability = ({
+  policy,
+  consecutiveFailures = 0,
+  ok,
+  failureThreshold = OPTIMISTIC_PROBE_FAILURES_BEFORE_DOWN,
+}) => {
+  if (ok) {
+    return {
+      available: true,
+      checked: true,
+      consecutiveFailures: 0,
+      softFail: false,
+    };
+  }
+  const nextFailures = Math.max(0, Number(consecutiveFailures) || 0) + 1;
+  if (policy === 'optimistic' && nextFailures < failureThreshold) {
+    return {
+      // Keep panels usable during transient blips; sticky-down only after threshold.
+      available: true,
+      checked: true,
+      consecutiveFailures: nextFailures,
+      softFail: true,
+    };
+  }
+  return {
+    available: false,
+    checked: true,
+    consecutiveFailures: nextFailures,
+    softFail: false,
+  };
+};
+
 class SourceAvailabilityService {
   constructor() {
     this.statuses = new Map();
@@ -126,7 +182,9 @@ class SourceAvailabilityService {
     this.started = false;
     this.probeTimer = null;
     this.catalogTimer = null;
+    this.recoveryTimers = new Map();
     this.inFlight = false;
+    this.inFlightPromise = null;
     SOURCE_DEFS.forEach((def) => {
       this.statuses.set(def.id, createStatus(def));
     });
@@ -150,6 +208,8 @@ class SourceAvailabilityService {
     if (this.catalogTimer) window.clearInterval(this.catalogTimer);
     this.probeTimer = null;
     this.catalogTimer = null;
+    this.recoveryTimers.forEach((handle) => window.clearTimeout(handle));
+    this.recoveryTimers.clear();
     this.started = false;
   }
 
@@ -235,12 +295,25 @@ class SourceAvailabilityService {
     throw error;
   }
 
+  /**
+   * If sources are blocked, run probes once then re-assert.
+   * Panel Retry / forced refetch should use this so a transient sticky-down recovers.
+   */
+  async ensureCanRefresh(sourceNameOrAliases) {
+    if (this.canRefresh(sourceNameOrAliases)) return;
+    this.start();
+    await this.probeAll();
+    this.assertCanRefresh(sourceNameOrAliases);
+  }
+
   reportSuccess(sourceName, detail = 'Reachable.') {
     const id = this.resolveSourceId(sourceName);
     if (!id) return;
+    this.#clearRecovery(id);
     this.#patch(id, {
       checked: true,
       available: true,
+      consecutiveFailures: 0,
       detail,
       lastChecked: new Date().toISOString(),
     });
@@ -249,12 +322,25 @@ class SourceAvailabilityService {
   reportFailure(sourceName, detail = 'Unreachable.') {
     const id = this.resolveSourceId(sourceName);
     if (!id) return;
+    const prev = this.statuses.get(id);
+    const policy = prev?.policy || 'strict';
+    const outcome = resolveProbeAvailability({
+      policy,
+      consecutiveFailures: prev?.consecutiveFailures || 0,
+      ok: false,
+    });
     this.#patch(id, {
-      checked: true,
-      available: false,
-      detail,
+      checked: outcome.checked,
+      available: outcome.available,
+      consecutiveFailures: outcome.consecutiveFailures,
+      detail: outcome.softFail
+        ? `Soft-fail ${outcome.consecutiveFailures}/${OPTIMISTIC_PROBE_FAILURES_BEFORE_DOWN}: ${detail}`
+        : detail,
       lastChecked: new Date().toISOString(),
     });
+    if (!outcome.available && outcome.checked) {
+      this.#scheduleRecovery(id);
+    }
   }
 
   async refreshNow() {
@@ -269,13 +355,17 @@ class SourceAvailabilityService {
   }
 
   async probeAll() {
-    if (this.inFlight) return;
+    if (this.inFlightPromise) return this.inFlightPromise;
     this.inFlight = true;
-    try {
-      await Promise.all(SOURCE_DEFS.map((def) => this.#probeDef(def)));
-    } finally {
-      this.inFlight = false;
-    }
+    this.inFlightPromise = (async () => {
+      try {
+        await Promise.all(SOURCE_DEFS.map((def) => this.#probeDef(def)));
+      } finally {
+        this.inFlight = false;
+        this.inFlightPromise = null;
+      }
+    })();
+    return this.inFlightPromise;
   }
 
   /**
@@ -306,8 +396,9 @@ class SourceAvailabilityService {
   }
 
   async #loadCatalog() {
+    const timeoutMs = probeTimeoutMsForSource(SOURCE_IDS.TALIA_GRAPHQL);
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), DIRECT_B2B_FAIL_FAST_MS);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const response = await fetch('/api/graphql', {
         method: 'POST',
@@ -356,8 +447,9 @@ class SourceAvailabilityService {
       this.reportFailure(sourceId, 'Endpoint not set.');
       return;
     }
+    const timeoutMs = probeTimeoutMsForSource(sourceId);
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), DIRECT_B2B_FAIL_FAST_MS);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const response = await fetch(endpoint, {
         method: 'POST',
@@ -371,23 +463,19 @@ class SourceAvailabilityService {
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const json = await response.json();
       if (json?.errors?.length) throw new Error(json.errors[0].message);
-      this.#patch(sourceId, {
-        endpoint,
-        checked: true,
-        available: true,
+      this.#applyProbeOutcome(sourceId, {
+        ok: true,
         detail: 'Probe OK.',
-        lastChecked: new Date().toISOString(),
+        endpoint,
       });
     } catch (error) {
       const timedOut = error?.name === 'AbortError' || controller.signal.aborted;
-      this.#patch(sourceId, {
-        endpoint,
-        checked: true,
-        available: false,
+      this.#applyProbeOutcome(sourceId, {
+        ok: false,
         detail: timedOut
-          ? `Probe timed out after ${DIRECT_B2B_FAIL_FAST_MS}ms`
+          ? `Probe timed out after ${timeoutMs}ms`
           : (error?.message || 'Probe failed.'),
-        lastChecked: new Date().toISOString(),
+        endpoint,
       });
     } finally {
       clearTimeout(timer);
@@ -395,8 +483,9 @@ class SourceAvailabilityService {
   }
 
   async #probeSynapse(sourceId) {
+    const timeoutMs = probeTimeoutMsForSource(sourceId);
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), DIRECT_B2B_FAIL_FAST_MS);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const response = await fetch('/api/graphql', {
         method: 'POST',
@@ -409,27 +498,77 @@ class SourceAvailabilityService {
       if (json?.errors?.length) throw new Error(json.errors[0].message);
       const status = json?.data?.synapseConnectionStatus;
       const online = status?.online === true;
-      this.#patch(sourceId, {
-        checked: true,
-        available: online,
+      this.#applyProbeOutcome(sourceId, {
+        ok: online,
         detail: online
           ? `Probe OK${status?.server ? ` (${status.server})` : ''}.`
           : (status?.error || 'Synapse unreachable.'),
-        lastChecked: status?.lastChecked || new Date().toISOString(),
         endpoint: status?.server || null,
+        lastChecked: status?.lastChecked || null,
       });
     } catch (error) {
       const timedOut = error?.name === 'AbortError' || controller.signal.aborted;
-      this.#patch(sourceId, {
-        checked: true,
-        available: false,
+      this.#applyProbeOutcome(sourceId, {
+        ok: false,
         detail: timedOut
-          ? `Probe timed out after ${DIRECT_B2B_FAIL_FAST_MS}ms`
+          ? `Probe timed out after ${timeoutMs}ms`
           : (error?.message || 'Synapse probe failed.'),
-        lastChecked: new Date().toISOString(),
       });
     } finally {
       clearTimeout(timer);
+    }
+  }
+
+  #applyProbeOutcome(sourceId, { ok, detail, endpoint, lastChecked }) {
+    const prev = this.statuses.get(sourceId);
+    if (!prev) return;
+    const outcome = resolveProbeAvailability({
+      policy: prev.policy,
+      consecutiveFailures: prev.consecutiveFailures || 0,
+      ok,
+    });
+    let nextDetail = detail;
+    if (!ok && outcome.softFail) {
+      nextDetail = `Soft-fail ${outcome.consecutiveFailures}/${OPTIMISTIC_PROBE_FAILURES_BEFORE_DOWN}: ${detail}`;
+    }
+    this.#patch(sourceId, {
+      checked: outcome.checked,
+      available: outcome.available,
+      consecutiveFailures: outcome.consecutiveFailures,
+      detail: nextDetail,
+      lastChecked: lastChecked || new Date().toISOString(),
+      ...(endpoint !== undefined ? { endpoint } : {}),
+    });
+    if (ok) {
+      this.#clearRecovery(sourceId);
+      return;
+    }
+    if (!outcome.available && outcome.checked) {
+      this.#scheduleRecovery(sourceId);
+      return;
+    }
+    // Soft-fail: still schedule a faster recovery so we clear the soft counter.
+    this.#scheduleRecovery(sourceId);
+  }
+
+  #scheduleRecovery(sourceId) {
+    if (typeof window === 'undefined') return;
+    this.#clearRecovery(sourceId);
+    const handle = window.setTimeout(() => {
+      this.recoveryTimers.delete(sourceId);
+      const def = SOURCE_DEFS.find((entry) => entry.id === sourceId);
+      if (!def) return;
+      this.#probeDef(def).catch(() => {});
+    }, PROBE_RECOVERY_MS);
+    this.recoveryTimers.set(sourceId, handle);
+  }
+
+  #clearRecovery(sourceId) {
+    if (typeof window === 'undefined') return;
+    const handle = this.recoveryTimers.get(sourceId);
+    if (handle) {
+      window.clearTimeout(handle);
+      this.recoveryTimers.delete(sourceId);
     }
   }
 

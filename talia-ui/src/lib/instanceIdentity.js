@@ -56,22 +56,41 @@ const taliaInstanceManifestUrl = () => {
 };
 
 /**
+ * Load deploy-stamped talia-instance.json (target, mode, time). Missing file → null.
+ */
+export async function resolveDeployInstanceManifest() {
+  const url = taliaInstanceManifestUrl();
+  if (!url) return null;
+  try {
+    const res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!data || typeof data !== 'object') return null;
+    return {
+      deployTarget: normalizeInstanceLabel(data.deployTarget) || null,
+      deployMode: typeof data.deployMode === 'string' ? data.deployMode.trim() : null,
+      deployedAt: typeof data.deployedAt === 'string' ? data.deployedAt.trim() : null,
+      appVersion: typeof data.appVersion === 'string' ? data.appVersion.trim() : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Prefer deploy-stamped talia-instance.json, else VITE_ENVIRONMENT / dev default.
  */
 export async function resolveDeployInstanceLabel() {
   const fallback = resolveEnvInstanceLabel();
-  const url = taliaInstanceManifestUrl();
-  if (!url) return fallback;
-  try {
-    const res = await fetch(url, { cache: 'no-store' });
-    if (!res.ok) return fallback;
-    const data = await res.json();
-    const fromManifest = normalizeInstanceLabel(data?.deployTarget);
-    return fromManifest || fallback;
-  } catch {
-    return fallback;
-  }
+  const manifest = await resolveDeployInstanceManifest();
+  return manifest?.deployTarget || fallback;
 }
+
+/** True when the running UI was applied via --ui-hot (docker cp into nginx). */
+export const isHotUiDeploy = (manifest) => {
+  const mode = String(manifest?.deployMode || '').trim().toLowerCase();
+  return mode === 'ui-hot' || mode === 'hot';
+};
 
 function buildInstanceFaviconDataUrl(label) {
   const key = classifyInstanceLabel(label);

@@ -1,12 +1,12 @@
-# D013 — Multi-model MR framework (MR00 / MR01 / SR00)
+# D013 — Multi-model MR framework (MR00 / MR01 / MR02 / SR00)
 
 | Field | Value |
 |-------|--------|
 | **Reference** | D013 |
-| **Status** | Shipped (registry + panel picker + Retrospect compare + MR01 presets) |
-| **Date** | 6 November 2026 |
+| **Status** | Shipped (registry + panel picker + Retrospect compare + MR01 presets + MR02 peer prior) |
+| **Date** | 6 November 2026 · updated 25 November 2026 |
 | **Author** | Talia delivery |
-| **Related** | D005 · D006 · D006-1 · D012 MR Retrospect · Groups Explorer · Talia MR Method · Historic MR Path |
+| **Related** | D005 · D006 · D006-1 · D012 MR Retrospect · D018 · D019 · Groups Explorer · Talia MR Method · Historic MR Path |
 | **Audience** | Revenue Management · Product / delivery |
 | **Code** | `talia-ui/src/lib/mrModels/` |
 
@@ -26,19 +26,24 @@ This document is the design record for the multi-model MR framework.
 |---|---|---|
 | **MR00** | Baseline | Always 50%. Expected = `0.5 × requested`. Ignores named/source. Cancels → 0. |
 | **MR01** | Current Talia method | Prior, named blend, offer/named adjustments, optional source nudge, distress cut. Parameters and presets in Views. |
+| **MR02** | D006 peer prior | Peer-match fallback ladder (guest-grain proxy) sets the baseline rate (Step A/B). See **D018**. |
 | **SR00** | Source model | Rate = held source probability. Expected = `sourceMr × requested`. No Talia steps. |
 
-**Shared hold context** (what every model may read): requested, as-of named, status, source probability, sail distress flags, cancel.
+**Shared hold context** (what every model may read): requested, as-of named, status, source probability, sail distress flags, cancel. MR02 additionally reads peer prior / peer pool / match attrs.
 
 **Outcome for accuracy** (unchanged): final named guests. Never fed into the model at earlier DTDs.
 
+Default Views model remains **MR01** until Retrospect backtests favour MR02.
+
 ---
 
-## 3. Delivery (three slices — complete)
+## 3. Delivery
 
 1. **Registry + panel switcher** — `scoreWithModel`, Views → **MR model**, client rescore via `mrPathRescore`.
-2. **Retrospect compare** — overlay MR00/MR01/SR00 vs named outcome; path error; earliest accurate DTD; leaderboard.
-3. **MR01 presets** — default / no source nudge / stronger prior (replaces global source-nudge as the primary control).
+2. **Retrospect compare** — overlay MR00/MR01/MR02/SR00 vs named outcome; path error; earliest accurate DTD; leaderboard. MR02 peers resolved from sibling series via `mr02PeerPriorService`.
+3. **MR01 presets** — default / no source nudge / stronger prior.
+4. **MR02 peer ladder** — bands, L1–L8 fallback, volume × recency weights, backtest sweeps (**D018**).
+5. **Prioritisation + Step C** — advise-only modules (**D019**); cabin conversion stubs for Phase 2.
 
 ---
 
@@ -56,14 +61,17 @@ Per model, on a group or sail window:
 ## 5. Success criteria
 
 - MR00 shows a flat 50% path; SR00 tracks source holds; MR01 matches prior Talia behaviour
+- MR02 returns peer prior + match level when a pool is available (else provisional 50% with reason)
 - Retrospect ranks models by earliest accurate DTD / path error
-- Adding MR02 is a new scorer file + registry entry, not a panel rewrite
+- Adding further models is a new scorer file + registry entry, not a panel rewrite
 
 ---
 
 ## 6. Deliberately not in this release
 
-- Training / ML models
+- Training / ML models as the default
 - Persisting scored series per model in Postgres
+- Writing Recommended PR% to Seaware
+- Cabin-grain ladder until warehouse fields land (stubs in `mr02CabinPhase.js`)
 - Replacing Source MR Review calibration charts
 - Multi-overlay on every panel (Explorer stays single selected model)

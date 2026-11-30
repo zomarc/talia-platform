@@ -72,7 +72,8 @@ export const trackedFetchGraphql = async ({
     }
     if (!skipSourceGate) {
       const sources = requiredSources || sourceAvailability.inferSourcesForUrl(url);
-      sourceAvailability.assertCanRefresh(sources);
+      // Retry / blocked paths re-probe before asserting so sticky-down recovers.
+      await sourceAvailability.ensureCanRefresh(sources);
     }
   } catch (error) {
     finalizeTracker(completeQuery, { error });

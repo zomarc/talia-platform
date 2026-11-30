@@ -1,11 +1,19 @@
 # Docker Compose configuration for Staging Environment
-# This file is used on the staging server (MiniPC)
+# This file is used on the staging server (MiniPC) and MVP Azure VM.
+
+# Cap json-file logs so /mnt/talia-data cannot fill silently (MVP outage Nov 2026).
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "3"
 
 services:
   # Supabase Services (same as local)
   supabase-db:
     image: public.ecr.aws/supabase/postgres:15.1.0.147
     container_name: talia-supabase-db
+    logging: *default-logging
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 5s
@@ -26,6 +34,7 @@ services:
   supabase-studio:
     image: public.ecr.aws/supabase/studio:latest
     container_name: talia-supabase-studio
+    logging: *default-logging
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000/api/profile', (r) => {if (r.statusCode !== 200) throw new Error(r.statusCode)})"]
@@ -50,6 +59,7 @@ services:
   supabase-kong:
     image: public.ecr.aws/supabase/kong:2.8.1
     container_name: talia-supabase-kong
+    logging: *default-logging
     restart: unless-stopped
     ports:
       - "8000:8000"
@@ -74,6 +84,7 @@ services:
   supabase-auth:
     image: public.ecr.aws/supabase/gotrue:v2.180.0
     container_name: talia-supabase-auth
+    logging: *default-logging
     depends_on:
       supabase-db:
         condition: service_healthy
@@ -109,6 +120,7 @@ services:
   supabase-rest:
     image: public.ecr.aws/supabase/postgrest:v12.0.1
     container_name: talia-supabase-rest
+    logging: *default-logging
     depends_on:
       supabase-db:
         condition: service_healthy
@@ -126,6 +138,7 @@ services:
   supabase-realtime:
     image: public.ecr.aws/supabase/realtime:v2.57.3
     container_name: talia-supabase-realtime
+    logging: *default-logging
     depends_on:
       supabase-db:
         condition: service_healthy
@@ -160,6 +173,7 @@ services:
   supabase-storage:
     image: public.ecr.aws/supabase/storage-api:v1.28.2
     container_name: talia-supabase-storage
+    logging: *default-logging
     depends_on:
       supabase-db:
         condition: service_healthy
@@ -189,6 +203,7 @@ services:
   supabase-imgproxy:
     image: public.ecr.aws/supabase/imgproxy:v3.8.0
     container_name: talia-supabase-imgproxy
+    logging: *default-logging
     healthcheck:
       test: ["CMD", "imgproxy", "health"]
       interval: 5s
@@ -204,6 +219,7 @@ services:
   supabase-pg-meta:
     image: public.ecr.aws/supabase/postgres-meta:v0.80.0
     container_name: talia-supabase-pg-meta
+    logging: *default-logging
     depends_on:
       supabase-db:
         condition: service_healthy
@@ -222,6 +238,7 @@ services:
       context: ./talia-server
       dockerfile: Dockerfile
     container_name: talia-graphql-server
+    logging: *default-logging
     restart: unless-stopped
     ports:
       - "4000:4000"
@@ -274,6 +291,7 @@ services:
         VITE_ENABLE_BREAK_GLASS: ${VITE_ENABLE_BREAK_GLASS:-}
         VITE_OIDC_ROLE_MAP: ${VITE_OIDC_ROLE_MAP:-}
     container_name: talia-ui
+    logging: *default-logging
     restart: unless-stopped
     ports:
       - "5173:80"

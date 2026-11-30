@@ -1,5 +1,6 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useMemo, useRef } from "react";
 import ReportEventMeta from "../shared/ReportEventMeta";
+import ReportUserGuide from "../shared/ReportUserGuide";
 import { REPORT_PANEL_LOADING_EVENT } from "./eventConstants";
 import usePanelTechnicalMetaVisibility from "../../hooks/usePanelTechnicalMetaVisibility";
 import { isArcadeGamePanelComponent } from "../shared/games/arcadeGamePanelIds";
@@ -10,6 +11,7 @@ import {
 import { activateDockviewPanel, replayClickAfterActivate } from "../../lib/activateDockviewPanel";
 import { useReportShellOptions } from "../../hooks/useReportShellOptions";
 import { PanelShellProvider, usePanelShell } from "../../contexts/PanelShellContext";
+import { resolveUserGuide } from "../../lib/userGuideCatalog.js";
 
 const DASHBOARD_GLOBAL_CRITERIA_EVENT = 'talia:dashboard.globalCriteria';
 
@@ -74,7 +76,15 @@ const ReportShellChrome = ({ report, panelInstanceId, panelApi = null, children 
     showFilters,
     showControls,
     showColumnFilters,
+    showUserGuide,
   } = useReportShellOptions(report?.panelId, panelInstanceId, report?.options || null);
+  const userGuide = useMemo(
+    () => resolveUserGuide(report?.panelId, {
+      title: report?.title,
+      description: report?.description,
+    }),
+    [report?.panelId, report?.title, report?.description]
+  );
   const shellPauseChrome = isPaused && !isArcadePanel;
   // Paused panels must not show the loading wash — that looks like a refresh.
   const showLoadingChrome = isLoading && !shellPauseChrome;
@@ -108,6 +118,10 @@ const ReportShellChrome = ({ report, panelInstanceId, panelApi = null, children 
           />
         </div>
       )}
+      <ReportUserGuide
+        visible={showUserGuide}
+        markdown={userGuide.markdown}
+      />
       <div className="talia-report-shell__content">{children}</div>
       {shellPauseChrome && (
         <div className="talia-report-shell__pause-overlay" role="note" aria-live="polite">

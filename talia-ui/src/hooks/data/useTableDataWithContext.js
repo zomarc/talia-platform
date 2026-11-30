@@ -589,14 +589,20 @@ export const useTableDataWithContext = ({
       return;
     }
 
-    // Framework source gate: YES → refresh, NO → fail immediately (no hang).
+    // Framework source gate: YES → refresh. If blocked, re-probe once (Retry path)
+    // then fail immediately — no hang on a sticky-down from a single blip.
     const sources = requiredSourcesRef.current || DEFAULT_REQUIRED_SOURCES;
-    if (!sourceAvailability.canRefresh(sources)) {
+    try {
+      await sourceAvailability.ensureCanRefresh(sources);
+    } catch (gateError) {
+      if (generation !== fetchGenerationRef.current) return;
       setLoading(false);
-      setError(new Error(
-        sourceAvailability.getUnavailableMessage(sources)
-        || 'Required data source unavailable — refresh skipped.'
-      ));
+      setError(gateError instanceof Error
+        ? gateError
+        : new Error(
+          sourceAvailability.getUnavailableMessage(sources)
+          || 'Required data source unavailable — refresh skipped.'
+        ));
       return;
     }
 

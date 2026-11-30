@@ -427,6 +427,26 @@ body > .mode-selector .mode-selector__container,
   color: var(--theme-text-secondary);
 }
 
+.mode-selector__hot-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  border-radius: 3px;
+  font-size: calc(var(--theme-font-size-xs) - 1px);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  line-height: 1.4;
+  color: #0b1220;
+  background: color-mix(in srgb, #38bdf8 78%, #e0f2fe);
+  border: 1px solid color-mix(in srgb, #0ea5e9 55%, transparent);
+}
+
+.mode-selector__hot-badge--inline {
+  margin-right: 4px;
+  vertical-align: middle;
+}
+
 .mode-selector__source-chevron {
   display: inline-flex;
   align-items: center;

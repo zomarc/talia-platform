@@ -38,5 +38,6 @@ export VITE_ENVIRONMENT="${VITE_ENVIRONMENT}"
 export VITE_BUILD_TIME="${UI_BUILD_TIME}"
 
 npm run build
-printf '{"deployTarget":"staging"}\n' > dist/talia-instance.json
+printf '{"deployTarget":"staging","deployMode":"build","deployedAt":"%s","appVersion":"%s"}\n' \
+  "${UI_BUILD_TIME}" "${UI_APP_VERSION}" > dist/talia-instance.json
 echo "Done. dist/ is ready for ./scripts/deploy-to-staging.sh --ui-hot (or validate deploy option 5)."

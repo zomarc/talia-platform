@@ -2,7 +2,7 @@
  * Groups Explorer Presenter — GRM table with Full/Compact density + details card.
  */
 
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { afterTabulatorDataRefresh } from '../../../hooks/useTabulatorLayoutSync';
 import {
   bindTabulatorRowSelectionHandlers,
@@ -17,11 +17,14 @@ import {
   createReferenceRowFormatter,
   refreshReferenceRowClasses,
 } from '../../../lib/tabulatorReferenceSelection';
+import { clipAnchorRectToViewport } from '../../../lib/clipAnchorRect';
 import { formatDayMonYy } from '../../../lib/dateFormat';
 import ReportSnapshot from '../../shared/ReportSnapshot';
 import ReportProvenance from '../../shared/ReportProvenance';
 import ReportDataDetails from '../../shared/ReportDataDetails';
+import HoverPreview from '../../shared/HoverPreview';
 import { formatMrPct } from './groupsMaterialisation';
+import { truncateCompactAgencyName } from './groupsExplorerTransform';
 import './groups-explorer.css';
 
 const formatInt = (value) => {
@@ -58,26 +61,86 @@ const formatRiskCell = (cell) => {
   return el;
 };
 
-/** Compact: Dep over Group ID, tooltip carries sail / agency. */
+/** Compact: Dep / Group ID / truncated agency (HoverPreview carries agency details). */
 const formatCompactGroupCell = (cell) => {
   const row = cell.getRow()?.getData?.() || {};
+  const fullAgency = String(row.agency_name || '').trim();
+  const agencyLabel = truncateCompactAgencyName(fullAgency, 20)
+    || (row.agency_id ? String(row.agency_id) : '');
+
   const el = document.createElement('div');
   el.className = 'groups-explorer__stack';
+
   const dep = document.createElement('span');
   dep.className = 'groups-explorer__stack-primary';
   dep.textContent = formatDayMonYy(row.sail_date_from, '—');
+
   const gid = document.createElement('span');
   gid.className = 'groups-explorer__stack-secondary';
   gid.textContent = row.group_id || '—';
+
   el.appendChild(dep);
   el.appendChild(gid);
-  el.title = [
-    row.group_id ? `Group ${row.group_id}` : null,
-    row.sail_code ? `Sail ${row.sail_code}` : null,
-    row.agency_name || row.agency_id || null,
-    formatDayMonYy(row.sail_date_from, null),
-  ].filter(Boolean).join(' · ');
+
+  if (agencyLabel) {
+    const agency = document.createElement('span');
+    agency.className = 'groups-explorer__stack-agency';
+    agency.textContent = agencyLabel;
+    el.appendChild(agency);
+  }
+
   return el;
+};
+
+const GroupsExplorerAgencyHover = ({ row = null }) => {
+  if (!row) {
+    return (
+      <div className="groups-explorer-hover" role="status">
+        <p className="groups-explorer-hover__empty">No agency detail</p>
+      </div>
+    );
+  }
+  const agencyName = String(row.agency_name || '').trim();
+  const agencyId = row.agency_id != null ? String(row.agency_id).trim() : '';
+  return (
+    <div className="groups-explorer-hover" role="region" aria-label="Agency details">
+      <p className="groups-explorer-hover__name">
+        {agencyName || (agencyId ? `Agency ${agencyId}` : 'No agency')}
+      </p>
+      <dl className="groups-explorer-hover__meta">
+        {agencyId ? (
+          <>
+            <dt>Agency ID</dt>
+            <dd>{agencyId}</dd>
+          </>
+        ) : null}
+        {row.market ? (
+          <>
+            <dt>Market</dt>
+            <dd>{row.market}</dd>
+          </>
+        ) : null}
+        {row.group_id ? (
+          <>
+            <dt>Group</dt>
+            <dd>{row.group_id}</dd>
+          </>
+        ) : null}
+        {row.sail_code ? (
+          <>
+            <dt>Sail</dt>
+            <dd>{row.sail_code}</dd>
+          </>
+        ) : null}
+        {row.sail_date_from ? (
+          <>
+            <dt>Departure</dt>
+            <dd>{formatDayMonYy(row.sail_date_from, '—')}</dd>
+          </>
+        ) : null}
+      </dl>
+    </div>
+  );
 };
 
 const buildGroupsColumns = ({ isCompact, showColumnFilters }) => {
@@ -93,36 +156,25 @@ const buildGroupsColumns = ({ isCompact, showColumnFilters }) => {
 
   if (isCompact) {
     return [
-      riskCol,
       {
         field: 'group_id',
         title: 'Group',
-        titleLong: 'Departure / Group',
-        minWidth: 78,
-        width: 88,
+        titleLong: 'Departure / Group / Agency',
+        minWidth: 108,
+        widthGrow: 1,
         headerFilter: showColumnFilters ? 'input' : false,
         formatter: formatCompactGroupCell,
       },
       {
-        field: 'agency_name',
-        title: 'Agency',
-        minWidth: 90,
-        headerFilter: showColumnFilters ? 'input' : false,
-        formatter: (cell) => {
-          const row = cell.getRow()?.getData?.() || {};
-          const name = cell.getValue() || row.agency_id || '—';
-          return withTip(name, [
-            row.agency_id ? `Agency ${row.agency_id}` : null,
-            row.sail_code ? `Sail ${row.sail_code}` : null,
-          ].filter(Boolean).join(' · '));
-        },
+        ...riskCol,
+        width: 52,
       },
       {
         field: 'requested_cabins',
         title: 'Req',
         titleLong: 'Requested cabins',
         hozAlign: 'right',
-        width: 44,
+        width: 40,
         formatter: (cell) => formatInt(cell.getValue()),
       },
       {
@@ -130,7 +182,7 @@ const buildGroupsColumns = ({ isCompact, showColumnFilters }) => {
         title: 'Res',
         titleLong: 'Reserved cabins',
         hozAlign: 'right',
-        width: 44,
+        width: 40,
         formatter: (cell) => formatInt(cell.getValue()),
       },
       {
@@ -138,7 +190,7 @@ const buildGroupsColumns = ({ isCompact, showColumnFilters }) => {
         title: 'MR',
         titleLong: 'Talia materialisation rate',
         hozAlign: 'right',
-        width: 48,
+        width: 44,
         formatter: (cell) => {
           const row = cell.getRow()?.getData?.() || {};
           return withTip(
@@ -151,14 +203,13 @@ const buildGroupsColumns = ({ isCompact, showColumnFilters }) => {
         field: 'value_at_risk',
         title: 'At risk',
         hozAlign: 'right',
-        width: 76,
+        width: 70,
         formatter: (cell) => formatEur(cell.getValue()),
       },
     ];
   }
 
   return [
-    riskCol,
     {
       field: 'sail_date_from',
       title: 'Dep',
@@ -171,6 +222,7 @@ const buildGroupsColumns = ({ isCompact, showColumnFilters }) => {
       width: 88,
       headerFilter: showColumnFilters ? 'input' : false,
     },
+    riskCol,
     {
       field: 'agency_name',
       title: 'Agency',
@@ -251,12 +303,21 @@ const GroupsExplorerPresenter = ({
     showDetails,
     showProvenance,
     showColumnFilters,
+    showTooltip,
     isCompact,
     reportShellClassName,
   } = useReportShellOptions(
     panelComponentId || 'groups-explorer',
     panelInstanceId
   );
+
+  const showTooltipRef = useRef(showTooltip);
+  showTooltipRef.current = showTooltip;
+  const [hoverPreview, setHoverPreview] = useState(null);
+
+  useEffect(() => {
+    if (!showTooltip) setHoverPreview(null);
+  }, [showTooltip]);
 
   const columns = useMemo(
     () => buildGroupsColumns({ isCompact, showColumnFilters }),
@@ -301,6 +362,28 @@ const GroupsExplorerPresenter = ({
       unbindSelectionRef.current = bindTabulatorRowSelectionHandlers(instanceRef.current, {
         onSelect: (data) => onSelectGroupRef.current?.(data),
       });
+      instanceRef.current.on('rowMouseEnter', (_event, row) => {
+        if (!showTooltipRef.current) {
+          setHoverPreview(null);
+          return;
+        }
+        const rowData = row?.getData?.() || null;
+        if (!rowData) {
+          setHoverPreview(null);
+          return;
+        }
+        const element = row.getElement?.();
+        const rowRect = element?.getBoundingClientRect?.();
+        const rect = clipAnchorRectToViewport(rowRect, tableRef.current);
+        if (!rect || rect.width <= 0 || rect.height <= 0) {
+          setHoverPreview(null);
+          return;
+        }
+        setHoverPreview({ row: rowData, rect });
+      });
+      instanceRef.current.on('rowMouseLeave', () => {
+        setHoverPreview(null);
+      });
     };
     init();
     return () => {
@@ -319,6 +402,7 @@ const GroupsExplorerPresenter = ({
   useEffect(() => () => {
     unbindSelectionRef.current?.();
     unbindSelectionRef.current = () => {};
+    setHoverPreview(null);
     try { instanceRef.current?.destroy?.(); } catch { /* noop */ }
     instanceRef.current = null;
   }, []);
@@ -400,6 +484,21 @@ const GroupsExplorerPresenter = ({
                 <div><span className="groups-explorer__card-label">Talia MR</span><span>{formatMrPct(selectedRow.talia_mr)}</span></div>
                 <div><span className="groups-explorer__card-label">Potential</span><span>{formatInt(selectedRow.potential_pax)}</span></div>
                 <div><span className="groups-explorer__card-label">Status</span><span>{selectedRow.status_mix || '—'}</span></div>
+                {selectedRow.mr_peer_level != null ? (
+                  <div>
+                    <span className="groups-explorer__card-label">Peer match</span>
+                    <span>
+                      L{selectedRow.mr_peer_level}
+                      {selectedRow.mr_peer_sample != null ? ` · n=${selectedRow.mr_peer_sample}` : ''}
+                    </span>
+                  </div>
+                ) : null}
+                {selectedRow.mr_review_priority?.level ? (
+                  <div>
+                    <span className="groups-explorer__card-label">Review</span>
+                    <span>{selectedRow.mr_review_priority.level}</span>
+                  </div>
+                ) : null}
               </div>
               <div className="groups-explorer__card-notes">
                 <div>
@@ -410,6 +509,12 @@ const GroupsExplorerPresenter = ({
                   <span className="groups-explorer__card-label">Flags</span>
                   <p>{(selectedRow.performance_flags || []).join(', ') || 'None'}</p>
                 </div>
+                {selectedRow.mr_review_priority?.reasons?.length ? (
+                  <div>
+                    <span className="groups-explorer__card-label">Review reasons</span>
+                    <p>{selectedRow.mr_review_priority.reasons.join(' · ')}</p>
+                  </div>
+                ) : null}
               </div>
             </article>
           ) : (
@@ -423,11 +528,22 @@ const GroupsExplorerPresenter = ({
           <p>
             Groups roll up from <code>reservation</code> (including <code>fact_group_alloc</code> OF rows)
             by <code>group_id</code>. Source MR uses warehouse probabilities.
-            Talia MR is an independent local model (reserved/requested blend, offer weight, mild source temper,
-            distress rules). Agency history and peerset benchmarks arrive in a later iteration.
+            Talia MR is model-aware (Views → MR model). MR01 blends named progress with a prior; MR02 uses a
+            peer-match prior (D006 guest proxy). Both stay independent of source probability (with optional
+            MR01 distress rules). Agency history and peerset benchmarks arrive via the MR02 peer pool.
           </p>
         </ReportProvenance>
       </main>
+
+      <HoverPreview
+        open={Boolean(showTooltip && hoverPreview?.row)}
+        anchorRect={hoverPreview?.rect || null}
+        containRef={tableRef}
+        placement="right"
+        onRequestClose={() => setHoverPreview(null)}
+      >
+        <GroupsExplorerAgencyHover row={hoverPreview?.row || null} />
+      </HoverPreview>
     </div>
   );
 };

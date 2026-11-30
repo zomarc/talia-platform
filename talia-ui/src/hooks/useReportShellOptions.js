@@ -1,6 +1,6 @@
 /**
  * Shared report chrome from component Options (user profile) + header Details.
- * Snapshot / Details / Provenance / Filters / Column filters / Controls / Totals / Tooltip / Legends are Views.
+ * Snapshot / Details / User guide / Provenance / Filters / Column filters / Controls / Totals / Tooltip / Legends are Views.
  * Role can hide a view via minRole or roleOpsAllow[componentId][viewId].
  *
  * When a panel declares Views → Details, that Options toggle is the source of truth
@@ -20,6 +20,7 @@ import {
   VIEW_MR_MODEL,
   VIEW_MR01_PRESET,
   VIEW_PROVENANCE,
+  VIEW_USER_GUIDE,
   VIEW_SOURCE_NUDGE,
 } from '../lib/componentOptionsCatalog';
 import {
@@ -34,6 +35,7 @@ const resolveCompareModelIds = (choice) => {
   if (raw === 'all') return [...COMPARE_MR_MODEL_IDS];
   if (raw === 'MR01') return ['MR01'];
   if (raw === 'MR00+MR01') return ['MR00', 'MR01'];
+  if (raw === 'MR01+MR02') return ['MR01', 'MR02'];
   if (raw === 'MR01+SR00') return ['MR01', 'SR00'];
   return [...COMPARE_MR_MODEL_IDS];
 };
@@ -65,6 +67,7 @@ export function useReportShellOptions(panelComponentId, panelInstanceId, registr
   const hasDetailsView = catalogIds.has('details');
   // Provenance is role-filtered out of `views` for non–SUPER_USER; never show without the toggle.
   const hasProvenanceView = catalogIds.has('provenance');
+  const hasUserGuideView = catalogIds.has('userGuide');
   const hasFiltersView = catalogIds.has('filters');
   const hasColumnFiltersView = catalogIds.has('columnFilters');
   const hasControlsView = catalogIds.has('controls');
@@ -89,6 +92,7 @@ export function useReportShellOptions(panelComponentId, panelInstanceId, registr
   const optionsSnapshot = resolveViewValue(viewsState, SNAPSHOT_DEF) !== false;
   const optionsDetails = resolveViewValue(viewsState, detailsViewDef) !== false;
   const optionsProvenance = resolveViewValue(viewsState, VIEW_PROVENANCE) === true;
+  const optionsUserGuide = resolveViewValue(viewsState, VIEW_USER_GUIDE) === true;
   const densityPref = resolveViewValue(viewsState, { id: 'density', default: 'full' }) === 'compact'
     ? 'compact'
     : 'full';
@@ -166,6 +170,7 @@ export function useReportShellOptions(panelComponentId, panelInstanceId, registr
     ? false
     : (hasDetailsView ? optionsDetails : headerDetailsVisible);
   const showProvenance = hasProvenanceView && prefsReady && optionsProvenance;
+  const showUserGuide = hasUserGuideView && prefsReady && optionsUserGuide;
   const showFilters = (!prefsReady && hasFiltersView)
     ? false
     : ((hasFiltersView ? optionsFilters : true) && opsFiltersAllowed);
@@ -181,6 +186,7 @@ export function useReportShellOptions(panelComponentId, panelInstanceId, registr
     showSnapshot,
     showDetails,
     showProvenance,
+    showUserGuide,
     showFilters,
     showColumnFilters,
     showControls,
@@ -207,6 +213,7 @@ export function useReportShellOptions(panelComponentId, panelInstanceId, registr
     hasSnapshotView,
     hasDetailsView,
     hasProvenanceView,
+    hasUserGuideView,
     hasFiltersView,
     hasColumnFiltersView,
     hasControlsView,

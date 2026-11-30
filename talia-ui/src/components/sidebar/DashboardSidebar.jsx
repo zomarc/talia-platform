@@ -3,6 +3,7 @@ import reportRegistry, { canRoleAccessComponent } from "../focus-panels/registry
 import UserProfile from "../UserProfile";
 import { isAdmin } from "../../utils/roleUtils";
 import { FocusSelector } from "../focus-management";
+import { useFocusManagement } from "../../hooks/useFocusManagement";
 import { useTheme } from "../../contexts/ThemeContext";
 import { resolveAppPublicUrl } from "../../lib/headerLogoAsset";
 import TaliaBrandMark from "../shared/TaliaBrandMark";
@@ -19,6 +20,11 @@ import {
 } from "../../services/panelDetailsState";
 import { publishDashboardGlobalConfig } from "../../services/dashboardUiState";
 import TaliaTooltip from "../shared/TaliaTooltip";
+import {
+  filterFocusesByQuery,
+  filterReportsByQuery,
+  sidebarQueryTokens,
+} from "../../lib/sidebarSearch.js";
 
 const FILTERS_VISIBILITY_STORAGE_KEY = 'taliaHeaderFiltersVisible';
 const TABULATOR_FILTERS_VISIBILITY_STORAGE_KEY = 'taliaHeaderTabulatorFiltersVisible';
@@ -531,6 +537,19 @@ function DashboardSidebar({
     return [...profile, ...fromRegistry];
   }, [reportGroups]);
 
+  const [sidebarQuery, setSidebarQuery] = React.useState('');
+  const sidebarSearchTokens = sidebarQueryTokens(sidebarQuery);
+  const sidebarFiltering = sidebarSearchTokens.length > 0;
+  const { focuses: sidebarFocuses, loadFocus: loadSidebarFocus } = useFocusManagement();
+  const filteredReportCatalog = React.useMemo(
+    () => filterReportsByQuery(reportCatalog, sidebarQuery),
+    [reportCatalog, sidebarQuery]
+  );
+  const filteredSidebarFocuses = React.useMemo(
+    () => filterFocusesByQuery(sidebarFocuses, sidebarQuery),
+    [sidebarFocuses, sidebarQuery]
+  );
+
   const setReportFlag = (id, patch) => {
     setReportFlags((prev) => {
       const next = { ...prev, [id]: { ...(prev[id] || {}), ...patch } };
@@ -612,13 +631,86 @@ function DashboardSidebar({
     });
   };
 
+  React.useEffect(() => {
+    if (!sidebarFiltering) return;
+    setExpandedSections((prev) => ({
+      ...prev,
+      focus: true,
+      reports: true,
+      appearance: false,
+      user: false,
+    }));
+    const nextBuckets = { starred: false, rest: false, retired: false };
+    filteredReportCatalog.forEach((item) => {
+      const legacy = reportIsLegacy(item);
+      if (legacy) nextBuckets.retired = true;
+      else if (reportIsStarred(item.id)) nextBuckets.starred = true;
+      else nextBuckets.rest = true;
+    });
+    setReportBucketsOpen((prev) => ({ ...prev, ...nextBuckets }));
+    setReportGroupsOpen((prev) => {
+      const next = { ...prev };
+      filteredReportCatalog.forEach((item) => {
+        const legacy = reportIsLegacy(item);
+        const bucketId = legacy ? 'retired' : reportIsStarred(item.id) ? 'starred' : 'rest';
+        next[`${bucketId}:${item.categoryId}`] = true;
+      });
+      return next;
+    });
+  }, [sidebarFiltering, sidebarQuery, filteredReportCatalog, reportFlags]);
+
+  const handleSidebarSearchKeyDown = (event) => {
+    if (event.key !== 'Enter' || !sidebarFiltering) return;
+    event.preventDefault();
+    const topReport = filteredReportCatalog[0];
+    if (topReport) {
+      addReportPanel(topReport.panelId, topReport.title, topReport.params);
+      return;
+    }
+    const topFocus = filteredSidebarFocuses[0];
+    if (topFocus?.id) {
+      loadSidebarFocus(topFocus.id);
+      onFocusChange?.(topFocus.id);
+    }
+  };
+
+  const visibleReportCatalog = sidebarFiltering ? filteredReportCatalog : reportCatalog;
+  const noSidebarMatches = sidebarFiltering
+    && filteredReportCatalog.length === 0
+    && filteredSidebarFocuses.length === 0;
+
   if (isCollapsed) {
     return null;
   }
 
   return (
     <div className="dashboard-sidebar">
+      <div className="dashboard-sidebar__search">
+        <input
+          type="search"
+          className="dashboard-sidebar__search-input"
+          value={sidebarQuery}
+          onChange={(event) => setSidebarQuery(event.target.value)}
+          onKeyDown={handleSidebarSearchKeyDown}
+          placeholder="Open…"
+          aria-label="Filter focuses and reports"
+          autoComplete="off"
+        />
+        {sidebarQuery ? (
+          <button
+            type="button"
+            className="dashboard-sidebar__search-clear"
+            aria-label="Clear search"
+            onClick={() => setSidebarQuery('')}
+          >
+            ×
+          </button>
+        ) : null}
+      </div>
       <div className="dashboard-explorer__content">
+        {noSidebarMatches && (
+          <div className="dashboard-sidebar__search-empty">No matches</div>
+        )}
         <div className={`dashboard-section dashboard-section--focus ${expandedSections.focus ? 'dashboard-section--expanded' : 'dashboard-section--collapsed'}`}>
           <button type="button" className="dashboard-section__header" onClick={() => toggleSection('focus')}>
             <span className="dashboard-section__title">Focus Management</span>
@@ -641,7 +733,12 @@ function DashboardSidebar({
             )}
 
             {!focusLoading && (
-              <FocusSelector onFocusChange={onFocusChange} currentFocusId={currentFocus} onSaveCurrentLayout={onSaveCurrentLayout} />
+              <FocusSelector
+                onFocusChange={onFocusChange}
+                currentFocusId={currentFocus}
+                onSaveCurrentLayout={onSaveCurrentLayout}
+                filterQuery={sidebarQuery}
+              />
             )}
           </div>
         </div>
@@ -665,12 +762,13 @@ function DashboardSidebar({
               </button>
             </div>
             {['starred', 'rest', 'retired'].map((bucketId) => {
-              const bucketItems = reportCatalog.filter((item) => {
+              const bucketItems = visibleReportCatalog.filter((item) => {
                 const legacy = reportIsLegacy(item);
                 if (bucketId === 'retired') return legacy;
                 if (legacy) return false;
                 return bucketId === 'starred' ? reportIsStarred(item.id) : !reportIsStarred(item.id);
               });
+              if (sidebarFiltering && bucketItems.length === 0) return null;
               const open = reportBucketsOpen[bucketId] === true;
               const grouped = {};
               bucketItems.forEach((item) => {

@@ -590,7 +590,9 @@ export function buildLineageDiagramModel({
       nodeToRowId[id] = node.rowId;
       rememberLabel(node.label, node.rowId);
       if (interactive && !isPrint) {
-        lines.push(`  click ${id} taliaLineageNodeClick "${node.label}"`);
+        // No Mermaid tooltip string — labels are already on the node; the native
+        // body .mermaidTooltip (#ffffde) sticks under zoom/scroll.
+        lines.push(`  click ${id} taliaLineageNodeClick`);
       }
     }
   });
@@ -599,7 +601,7 @@ export function buildLineageDiagramModel({
       nodeToRowId[id] = node.rowId;
       rememberLabel(node.label, node.rowId);
       if (interactive && !isPrint) {
-        lines.push(`  click ${id} taliaLineageNodeClick "${node.label}"`);
+        lines.push(`  click ${id} taliaLineageNodeClick`);
       }
     }
   });

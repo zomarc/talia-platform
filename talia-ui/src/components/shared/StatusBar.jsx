@@ -1305,7 +1305,11 @@ const StatusBar = ({
           component: 'StatusBar',
         });
         if (criteria && typeof criteria === 'object' && Object.keys(criteria).length) {
-          const nextRange = TEST_DEFAULT_GLOBAL_RANGE_KEY;
+          // Honor per-user saved range (e.g. +60d); only fall back when profile has none.
+          const savedRangeKey = typeof criteria.rangeKey === 'string' ? criteria.rangeKey : '';
+          const nextRange = savedRangeKey
+            ? normalizeGlobalDateRangeKey(savedRangeKey)
+            : TEST_DEFAULT_GLOBAL_RANGE_KEY;
           const nextDuration = typeof criteria.durationKey === 'string' ? criteria.durationKey : '';
           setGlobalDateRange(nextRange);
           if (GLOBAL_DURATION_OPTIONS.some((option) => option.key === nextDuration)) {

@@ -2,6 +2,7 @@
  * White-paper DTD chart for the MR Retrospect PDF.
  */
 
+import { buildDtdAxisScale } from './dtdHorizon.js';
 import {
   PRINT_NAMED,
   PRINT_SOURCE,
@@ -27,14 +28,15 @@ export function captureMrRetrospectCharts({
   showAxisLabels = true,
 } = {}) {
   if (typeof document === 'undefined' || !steps.length) return [];
-  const labels = steps.map((row) => String(row.dtd));
+  const dtdAxis = buildDtdAxisScale(steps.map((row) => row.dtd));
+  const xAxis = printAxis(dtdAxis.title, showAxisLabels);
   const pointRadius = steps.map((row) => (
     selectedDtd != null && Number(row.dtd) === Number(selectedDtd) ? 5 : 3
   ));
   const image = renderPrintChart({
     type: 'line',
     data: {
-      labels,
+      labels: dtdAxis.labels,
       datasets: [
         {
           label: 'Source expected',
@@ -71,8 +73,14 @@ export function captureMrRetrospectCharts({
       scales: {
         x: {
           reverse: true,
-          ...printAxis('Days before departure', showAxisLabels),
+          ...xAxis,
           beginAtZero: undefined,
+          ticks: {
+            ...xAxis.ticks,
+            autoSkip: dtdAxis.mode === 'weeks',
+            maxRotation: 0,
+            callback: dtdAxis.tickCallback,
+          },
         },
         y: printAxis('Guests', showAxisLabels),
       },
@@ -81,7 +89,7 @@ export function captureMrRetrospectCharts({
 
   return [{
     id: 'dtd',
-    title: 'Days before departure',
+    title: dtdAxis.title,
     image,
   }];
 }

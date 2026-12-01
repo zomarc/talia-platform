@@ -14,6 +14,10 @@ import {
   pairForwardFor,
   portfolioTotals,
 } from '../../../lib/driverAnalysisView';
+import {
+  buildDtdAxisScale,
+  formatDtdAxisPhrase,
+} from '../../../lib/dtdHorizon';
 import { initTabulator, getTabulatorOptions } from '../../../lib/tabulatorConfig';
 import ReportSnapshot from '../../shared/ReportSnapshot';
 import ReportProvenance from '../../shared/ReportProvenance';
@@ -60,7 +64,8 @@ const HorizonChart = ({ series, showLegends, showAxisLabels, showTooltip }) => {
 
     const colors = getSeriesColors();
     const ink = getChartColors();
-    const labels = points.map((p) => String(p.dtd));
+    const dtds = points.map((p) => p.dtd);
+    const dtdAxis = buildDtdAxisScale(dtds);
     const nowIndex = points.findIndex((p) => p.isNow);
 
     const base = getChartOptions.line({
@@ -74,7 +79,11 @@ const HorizonChart = ({ series, showLegends, showAxisLabels, showTooltip }) => {
             title(items) {
               const i = items?.[0]?.dataIndex;
               const p = points[i];
-              return p ? `${p.dtd} days before departure (W-${p.weeks})` : '';
+              if (!p) return '';
+              const phrase = formatDtdAxisPhrase(p.dtd, dtdAxis.mode);
+              return dtdAxis.mode === 'weeks'
+                ? `${phrase} (${Math.round(Number(p.dtd))} days)`
+                : phrase;
             },
             afterBody(items) {
               const i = items?.[0]?.dataIndex;
@@ -92,8 +101,13 @@ const HorizonChart = ({ series, showLegends, showAxisLabels, showTooltip }) => {
       scales: {
         x: {
           reverse: true,
-          title: { display: true, text: 'Days before departure' },
-          ticks: { color: ink.text },
+          title: { display: true, text: dtdAxis.title },
+          ticks: {
+            color: ink.text,
+            autoSkip: dtdAxis.mode === 'weeks',
+            maxRotation: 0,
+            callback: dtdAxis.tickCallback,
+          },
         },
         y: {
           min: 0,
@@ -116,7 +130,7 @@ const HorizonChart = ({ series, showLegends, showAxisLabels, showTooltip }) => {
     const chart = new Chart(canvas, {
       type: 'line',
       data: {
-        labels,
+        labels: dtdAxis.labels,
         datasets: [
           {
             label: 'Peerset prior band (high)',
@@ -557,7 +571,8 @@ const DriverAnalysisPresenter = ({
 
         <ReportProvenance visible={showProvenance}>
           <p>
-            Chart axis is the booking horizon (days before departure). Band = learned peerset prior;
+            Chart axis is the booking horizon (days before departure; weeks when the range
+            exceeds 90 days). Band = learned peerset prior;
             amber path = reconstructed historic actual; green marker = observed load at NOW on a
             paired forward sailing. Value KPIs are association-backed gaps, not causal proof.
             Engine: <code>science.driver_analysis.v0</code> → <code>rm_science_evidence</code>.

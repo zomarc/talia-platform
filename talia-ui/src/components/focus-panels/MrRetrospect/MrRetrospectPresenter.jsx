@@ -21,6 +21,11 @@ import {
   MR_RETROSPECT_EXPORT_COLUMNS,
 } from '../../../lib/mrRetrospectPrint';
 import { captureMrRetrospectCharts } from '../../../lib/mrRetrospectPrintCharts';
+import {
+  buildDtdAxisScale,
+  formatDtdAxisPhrase,
+  resolveDtdAxisMode,
+} from '../../../lib/dtdHorizon';
 import { payloadFromReport, registerPanelDataExport } from '../../../lib/panelDataExport';
 import ReportDataDetails from '../../shared/ReportDataDetails';
 import ReportProvenance from '../../shared/ReportProvenance';
@@ -124,19 +129,34 @@ const DtdChart = ({
     if (!canvas || !steps.length) return undefined;
     const colors = getSeriesColors();
     const ink = getChartColors();
-    const labels = steps.map((step) => `${step.dtd}`);
+    const dtds = steps.map((step) => step.dtd);
+    const dtdAxis = buildDtdAxisScale(dtds);
     const base = getChartOptions.line({
       responsive: true,
       maintainAspectRatio: false,
       plugins: {
         legend: { display: showLegends, position: 'top', align: 'start', labels: { color: ink.text } },
-        tooltip: { enabled: showTooltip },
+        tooltip: {
+          enabled: showTooltip,
+          callbacks: {
+            title(items) {
+              const i = items?.[0]?.dataIndex;
+              const step = steps[i];
+              return step ? formatDtdAxisPhrase(step.dtd, dtdAxis.mode) : '';
+            },
+          },
+        },
       },
       scales: {
         x: {
           reverse: true,
-          title: { display: true, text: 'Days before departure' },
-          ticks: { color: ink.text },
+          title: { display: true, text: dtdAxis.title },
+          ticks: {
+            color: ink.text,
+            autoSkip: dtdAxis.mode === 'weeks',
+            maxRotation: 0,
+            callback: dtdAxis.tickCallback,
+          },
         },
         y: {
           beginAtZero: true,
@@ -160,7 +180,8 @@ const DtdChart = ({
     const chart = new Chart(canvas, {
       type: 'line',
       data: {
-        labels,
+        // Keep day-grain categories; weeks mode blanks non-week tick slots.
+        labels: dtdAxis.labels,
         datasets: [
           ...modelDatasets,
           {
@@ -245,7 +266,7 @@ const DtdChart = ({
 
   return (
     <div className="mr-retrospect__chart" ref={hostRef}>
-      <canvas ref={canvasRef} aria-label="Talia expected, source expected, and named guests by days before departure" />
+      <canvas ref={canvasRef} aria-label="Talia expected, source expected, and named guests before departure" />
       {markerTip ? (
         <div
           className="mr-retrospect__marker-tip"
@@ -310,6 +331,7 @@ const MrRetrospectPresenter = ({
   const steps = retrospect?.steps || [];
   const step = useMemo(() => pickStep(retrospect, selectedDtd), [retrospect, selectedDtd]);
   const dtdOptions = useMemo(() => steps.map((row) => row.dtd), [steps]);
+  const dtdAxisMode = useMemo(() => resolveDtdAxisMode(dtdOptions), [dtdOptions]);
   const globalShipLabel = !globalShip || globalShip === SHIP_FILTER_ALL ? 'All' : globalShip;
 
   useEffect(() => {
@@ -479,7 +501,7 @@ const MrRetrospectPresenter = ({
         />
       ) : null}
 
-      <div className="talia-report__controls mr-retrospect__stepper" aria-label="Days before departure">
+      <div className="talia-report__controls mr-retrospect__stepper" aria-label="Time before departure">
         <button
           type="button"
           className="talia-btn talia-btn--secondary"
@@ -498,7 +520,7 @@ const MrRetrospectPresenter = ({
           step={1}
           value={Math.min(Math.max(selectedDtd, minDtd), maxDtd)}
           disabled={!dtdOptions.length}
-          aria-label="Days before departure"
+          aria-label="Time before departure"
           onChange={(event) => {
             const raw = Number(event.target.value);
             const nearest = dtdOptions.reduce((best, dtd) => (
@@ -518,7 +540,9 @@ const MrRetrospectPresenter = ({
         >
           Closer
         </button>
-        <span className="mr-retrospect__step-label">{selectedDtd} days before departure</span>
+        <span className="mr-retrospect__step-label">
+          {formatDtdAxisPhrase(selectedDtd, dtdAxisMode)}
+        </span>
       </div>
 
       <div className="mr-retrospect__body">

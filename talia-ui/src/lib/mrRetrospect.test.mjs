@@ -139,7 +139,7 @@ test('buildRetrospectAnnotations marks source changes and first named', () => {
   assert.ok(marks.some((row) => row.kind === 'source' && row.dtd === 58));
   assert.ok(marks.some((row) => row.kind === 'named' && row.dtd === 27 && /Named 11/.test(row.label)));
   const source = marks.find((row) => row.kind === 'source');
-  assert.match(source.tip, /days before departure/);
+  assert.match(source.tip, /before departure/);
   assert.match(source.tip, /Hold date/);
 });
 

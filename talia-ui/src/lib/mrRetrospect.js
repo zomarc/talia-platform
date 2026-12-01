@@ -11,6 +11,8 @@ import {
   DEFAULT_DTD_STEPS,
   DTD_HORIZON_DAYS,
   filterDtdsWithinHorizon,
+  formatDtdAxisPhrase,
+  resolveDtdAxisMode,
 } from './dtdHorizon.js';
 
 export { DEFAULT_DTD_STEPS, DTD_HORIZON_DAYS } from './dtdHorizon.js';
@@ -114,6 +116,11 @@ export function buildRetrospectAnnotations(series) {
     .sort((a, b) => dateKey(a.changedDate).localeCompare(dateKey(b.changedDate)));
   if (!sail || !days.length) return [];
 
+  const seriesDtds = days
+    .map((day) => dtdForChangeDay(day.changedDate, sail))
+    .filter((n) => Number.isFinite(n) && n >= 0);
+  const dtdAxisMode = resolveDtdAxisMode(seriesDtds);
+
   const annotations = [];
   let prevSourceMr = null;
   let prevSourceExpected = null;
@@ -143,7 +150,7 @@ export function buildRetrospectAnnotations(series) {
         label,
         tip: [
           label,
-          `${dtd} days before departure`,
+          formatDtdAxisPhrase(dtd, dtdAxisMode),
           changed ? `Hold date ${changed}` : null,
           `Expected guests ${sourceExpected}`,
           toPct != null ? `Source MR ${toPct}%` : null,
@@ -166,7 +173,7 @@ export function buildRetrospectAnnotations(series) {
       label: `Named ${namedCount}`,
       tip: [
         `Named guests ${namedCount}`,
-        `${dtd} days before departure`,
+        formatDtdAxisPhrase(dtd, dtdAxisMode),
         changed ? `First on header ${changed}` : null,
       ].filter(Boolean).join('\n'),
     });

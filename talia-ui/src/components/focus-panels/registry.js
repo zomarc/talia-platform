@@ -1226,6 +1226,18 @@ export const componentRegistry = {
     },
     supportsGroupActions: true,
     showInReports: true,
+    options: {
+      views: [
+        VIEW_NESTED,
+        { ...VIEW_SNAPSHOT, default: true },
+        { ...VIEW_DETAILS, default: true },
+        VIEW_FILTERS,
+        VIEW_COLUMN_FILTERS,
+        VIEW_CONTROLS,
+        VIEW_PROVENANCE,
+      ],
+      operations: [],
+    },
     filePath: 'src/components/focus-panels/DataMatch/index.jsx'
   },
   BreakoutGame: {

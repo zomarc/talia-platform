@@ -2272,15 +2272,19 @@ export const resolvers = {
       try {
         const client = supabaseDataService.client;
         
-        // Define the main tables to check for data completeness
+        // Sail-keyed completeness matrix, ordered by panel lineage usage
+        // (dataLineagePanelTables + overrides). master_sail is the row axis — excluded.
         const tablesToCheck = [
-          'cabin_availability',
+          'inventory_item',
           'reservation',
-          'reservation_current_state',
-          'published_rates',
-          'published_rates_current_state',
           'sail_by_cabin_occupancy',
-          'competitor_current_state'
+          'reservation_current_state',
+          'sail_booking_summary',
+          'published_rates_current_state',
+          'cabin_availability',
+          'published_rates',
+          'reservation_changes',
+          'competitor_current_state',
         ];
 
         // Get all unique sail records from master_sail (baseline)
@@ -2291,12 +2295,18 @@ export const resolvers = {
           .not('ship_code', 'is', null)
           .not('sail_date_from', 'is', null);
 
-        // Apply filters
+        // Apply filters (codes stored uppercase — normalize so "cd" matches "CD")
         if (filters.ship_code) {
-          masterSailQuery = masterSailQuery.eq('ship_code', filters.ship_code);
+          masterSailQuery = masterSailQuery.eq(
+            'ship_code',
+            String(filters.ship_code).trim().toUpperCase()
+          );
         }
         if (filters.sail_code) {
-          masterSailQuery = masterSailQuery.eq('sail_code', filters.sail_code);
+          masterSailQuery = masterSailQuery.eq(
+            'sail_code',
+            String(filters.sail_code).trim().toUpperCase()
+          );
         }
         if (filters.date_from) {
           masterSailQuery = masterSailQuery.gte('sail_date_from', filters.date_from);

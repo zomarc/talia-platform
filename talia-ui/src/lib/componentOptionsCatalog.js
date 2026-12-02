@@ -569,6 +569,18 @@ export const DEFAULT_COMPONENT_OPTIONS = {
     ],
     operations: [],
   },
+  'data-match': {
+    views: [
+      VIEW_NESTED,
+      VIEW_SNAPSHOT,
+      VIEW_DETAILS,
+      VIEW_FILTERS,
+      VIEW_COLUMN_FILTERS,
+      VIEW_CONTROLS,
+      VIEW_PROVENANCE,
+    ],
+    operations: [],
+  },
   'promo-explorer': {
     views: [VIEW_DENSITY, VIEW_SNAPSHOT, VIEW_DETAILS, VIEW_COLUMN_FILTERS, VIEW_PROVENANCE],
     operations: [],
@@ -639,7 +651,6 @@ const UNCONFIGURED_REPORT_VIEWS = {
   'sailing-summary': [VIEW_COLUMN_FILTERS],
   'sailing-cabin-category': [VIEW_COLUMN_FILTERS],
   'group-booking-review': [VIEW_CONTROLS, VIEW_COLUMN_FILTERS],
-  'data-match': [VIEW_FILTERS, VIEW_COLUMN_FILTERS],
   'master-voyage-performance-summary': [VIEW_COLUMN_FILTERS],
   'direct-source-request': [VIEW_FILTERS, VIEW_CONTROLS, VIEW_COLUMN_FILTERS],
   'direct-availability': [VIEW_CONTROLS, VIEW_COLUMN_FILTERS],

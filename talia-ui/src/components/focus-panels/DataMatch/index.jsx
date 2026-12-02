@@ -22,44 +22,33 @@ const DataMatchContainer = ({ panelInstanceId, panelComponentId }) => {
     panelComponentId
   });
 
-  // Initial load only — keep prior content so ReportShell can grey-out while refreshing.
-  if (loading && (!data?.rows || data.rows.length === 0)) {
+  // Initial load only — once we have a payload (even empty), keep the presenter
+  // mounted so Ship/Sail filters stay usable when a filter yields zero rows.
+  if (loading && data == null) {
     return <LoadingSpinner message="Loading data match information..." fullScreen={false} />;
   }
 
-  if (error && (!data?.rows || data.rows.length === 0)) {
+  if (error && data == null) {
     return (
-      <ErrorMessage 
-        error={error} 
+      <ErrorMessage
+        error={error}
         title="Failed to load data match information"
         onRetry={refetch}
       />
     );
   }
 
-  if (!loading && (!data?.rows || data.rows.length === 0)) {
-    return (
-      <div className="focus-panel-empty">
-        <p>No data match information available</p>
-        <div className="focus-panel-empty__action">
-          <button className="talia-btn talia-btn--primary" onClick={refetch}>Retry</button>
-        </div>
-      </div>
-    );
-  }
-
-  // Render presenter with data
   return (
-    <DataMatchPresenter 
-      data={data}
+    <DataMatchPresenter
+      data={data || { rows: [], tables: [] }}
       filters={filters}
       onFiltersChange={setFilters}
       onRefresh={refetch}
       panelInstanceId={panelInstanceId}
       panelComponentId={panelComponentId}
+      error={error}
     />
   );
 };
 
 export default DataMatchContainer;
-

@@ -37,8 +37,9 @@ const getCleanFilters = (filters = {}, globalCriteria = {}) => {
   const localDateTo = normalizeText(filters.date_to);
 
   const merged = {
-    ship_code: localShipCode,
-    sail_code: localSailCode,
+    // master_sail codes are uppercase; match without forcing the user to shift-type
+    ship_code: localShipCode ? localShipCode.toUpperCase() : null,
+    sail_code: localSailCode ? localSailCode.toUpperCase() : null,
     date_from: localDateFrom || globalCriteria.dateFrom || null,
     date_to: localDateTo || globalCriteria.dateTo || null
   };
@@ -48,6 +49,8 @@ const getCleanFilters = (filters = {}, globalCriteria = {}) => {
   );
   return clean;
 };
+
+const FILTER_FETCH_DEBOUNCE_MS = 300;
 
 export const useDataMatch = (filters = {}, options = {}) => {
   const { panelInstanceId = null, panelComponentId = null } = options;
@@ -66,6 +69,20 @@ export const useDataMatch = (filters = {}, options = {}) => {
     () => JSON.stringify(effectiveFilters),
     [effectiveFilters]
   );
+  // Debounce local typing so "C"→"CD" does not briefly fetch an empty exact match
+  // and unmount the filter shell.
+  const [debouncedFilters, setDebouncedFilters] = useState(effectiveFilters);
+  const debouncedFiltersKey = useMemo(
+    () => JSON.stringify(debouncedFilters),
+    [debouncedFilters]
+  );
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedFilters(effectiveFilters);
+    }, FILTER_FETCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [effectiveFilters, effectiveFiltersKey]);
 
   useReportPanelLoading(panelInstanceId, panelComponentId, loading);
 
@@ -93,7 +110,7 @@ export const useDataMatch = (filters = {}, options = {}) => {
       `;
 
       const variables = {
-        filters: Object.keys(effectiveFilters).length > 0 ? effectiveFilters : undefined
+        filters: Object.keys(debouncedFilters).length > 0 ? debouncedFilters : undefined
       };
       const payload = await trackedFetchGraphql({
         url: GRAPHQL_URL,
@@ -103,15 +120,15 @@ export const useDataMatch = (filters = {}, options = {}) => {
         component: 'Data Match',
         purpose: 'Fetch data match from talia graphql'
       });
-      setData(payload?.dataMatch || null);
+      setData(payload?.dataMatch || { rows: [], tables: [] });
     } catch (err) {
       console.error('[useDataMatch] Error:', err);
       setError(err);
-      setData(null);
+      // Keep prior rows so filters/shell stay mounted while Retry is available.
     } finally {
       setLoading(false);
     }
-  }, [effectiveFilters, shouldSkipRefresh]);
+  }, [debouncedFilters, shouldSkipRefresh]);
 
   fetchDataRef.current = fetchData;
 
@@ -122,7 +139,7 @@ export const useDataMatch = (filters = {}, options = {}) => {
 
   useEffect(() => {
     fetchData();
-  }, [fetchData, effectiveFiltersKey]);
+  }, [fetchData, debouncedFiltersKey]);
 
   useEffect(() => {
     const handleGlobalCriteriaChange = () => {

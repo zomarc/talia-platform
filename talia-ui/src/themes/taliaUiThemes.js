@@ -71,6 +71,13 @@ export const TALIA_UI_THEMES = {
     /** Served from /public; resolved with Vite BASE_URL in the shell */
     defaultHeaderLogoUrl: 'celestyal-client-mark.svg',
   },
+  'talia-light': {
+    label: 'Talia Light',
+    swatch: '#fbfaee',
+    bg: { solid: [251, 250, 238], g1: [206, 205, 195], g2: [252, 251, 240] },
+    palette: 'light',
+    defaultHeaderLogoUrl: null,
+  },
 };
 
 export const TALIA_UI_THEME_KEYS = Object.keys(TALIA_UI_THEMES);

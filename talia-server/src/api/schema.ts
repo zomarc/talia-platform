@@ -2331,6 +2331,7 @@ export const typeDefs = `#graphql
     userProfileState(userId: String): JSON
     roleCriteria(role: String!): JSON
     roleComponentOps(role: String!): JSON
+    roleAppearanceThemes(role: String!): JSON
     effectiveGlobalCriteria(userId: String, role: String): JSON
     gameScore(gameId: String!, userId: String): GameScore!
     gameLeaderboard(gameId: String!, limitTop: Int, limitRecent: Int): GameLeaderboard!
@@ -2394,6 +2395,7 @@ export const typeDefs = `#graphql
     setPanelLineageKey(panelComponent: String!, isKey: Boolean!): PanelLineageFlag!
     saveRoleCriteria(role: String!, criteria: JSON!): JSON
     saveRoleComponentOps(role: String!, ops: JSON!): JSON
+    saveRoleAppearanceThemes(role: String!, themes: JSON!): JSON
     saveUserCriteriaOverride(userId: String!, criteria: JSON!, locked: Boolean): JSON
     
     # Focus Preferences

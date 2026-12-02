@@ -72,9 +72,19 @@ const HorizonChart = ({ series, showLegends, showAxisLabels, showTooltip }) => {
       responsive: true,
       maintainAspectRatio: false,
       plugins: {
-        legend: { display: showLegends, position: 'top', align: 'start', labels: { color: ink.text } },
+        legend: {
+          display: showLegends,
+          position: 'top',
+          align: 'start',
+          labels: { color: ink.text, usePointStyle: true },
+        },
         tooltip: {
           enabled: showTooltip,
+          backgroundColor: ink.background,
+          titleColor: ink.text,
+          bodyColor: ink.textSecondary,
+          borderColor: ink.border,
+          borderWidth: 1,
           callbacks: {
             title(items) {
               const i = items?.[0]?.dataIndex;
@@ -101,7 +111,9 @@ const HorizonChart = ({ series, showLegends, showAxisLabels, showTooltip }) => {
       scales: {
         x: {
           reverse: true,
-          title: { display: true, text: dtdAxis.title },
+          title: { display: true, text: dtdAxis.title, color: ink.textSecondary },
+          grid: { color: ink.grid },
+          border: { color: ink.border },
           ticks: {
             color: ink.text,
             autoSkip: dtdAxis.mode === 'weeks',
@@ -112,7 +124,9 @@ const HorizonChart = ({ series, showLegends, showAxisLabels, showTooltip }) => {
         y: {
           min: 0,
           max: 1,
-          title: { display: true, text: 'Load factor' },
+          title: { display: true, text: 'Load factor', color: ink.textSecondary },
+          grid: { color: ink.grid },
+          border: { color: ink.border },
           ticks: {
             color: ink.text,
             callback: (v) => `${Math.round(Number(v) * 100)}%`,
@@ -235,6 +249,7 @@ const DriverAnalysisPresenter = ({
     showSnapshot,
     showProvenance,
     showDetails,
+    showFilters,
     showLegends,
     showAxisLabels,
     showTooltip,
@@ -257,6 +272,8 @@ const DriverAnalysisPresenter = ({
   const ranks = selected?.covariateRanks || [];
   const reasons = selected?.reasons || [];
   const moments = selected?.decisionMoments || [];
+  const showCallout = Boolean(isUpdating || frameworkMessage || runMessage);
+  const hasFocus = Boolean(selectionFocus?.sailCodes?.length || selectionFocus?.shipCode);
 
   const columns = useMemo(() => ([
     { field: 'subjectId', title: 'Sail', width: 110 },
@@ -326,10 +343,15 @@ const DriverAnalysisPresenter = ({
         </div>
       </header>
 
-      <div className="talia-report-filters" aria-label="Subject filters">
-        <label className="driver-analysis__filter">
-          <span>Historic proof</span>
+      <div
+        className={`talia-report-filters${showFilters ? '' : ' talia-report-filters--hidden'}`}
+        aria-label="Subject filters"
+        hidden={!showFilters || undefined}
+      >
+        <label className="talia-report-filters__group">
+          <span className="talia-report-filters__label">Historic proof</span>
           <select
+            className="talia-report-filters__input"
             value={selected?.subject?.horizon === 'historic' ? selected.evidenceId : ''}
             onChange={(e) => onSelect?.(e.target.value || null)}
           >
@@ -341,9 +363,10 @@ const DriverAnalysisPresenter = ({
             ))}
           </select>
         </label>
-        <label className="driver-analysis__filter">
-          <span>Forward NOW</span>
+        <label className="talia-report-filters__group">
+          <span className="talia-report-filters__label">Forward NOW</span>
           <select
+            className="talia-report-filters__input"
             value={
               selected?.subject?.horizon === 'forward_now'
                 ? selected.evidenceId
@@ -359,7 +382,35 @@ const DriverAnalysisPresenter = ({
             ))}
           </select>
         </label>
+        {hasFocus ? (
+          <div className="talia-report-filters__group">
+            <span className="talia-report-filters__label">Focus</span>
+            <span className="talia-report-filters__input talia-report-filters__input--readonly">
+              {selectionFocus.sailCodes?.length ? selectionFocus.sailCodes.join(', ') : '—'}
+              {selectionFocus.shipCode ? ` · ship ${selectionFocus.shipCode}` : ''}
+            </span>
+          </div>
+        ) : null}
       </div>
+
+      {showCallout ? (
+        <div
+          className={`talia-callout driver-analysis__callout${isUpdating ? ' driver-analysis__callout--busy' : ''}`}
+          role="status"
+          aria-live="polite"
+        >
+          {isUpdating ? (
+            <>
+              <span className="driver-analysis__spinner" aria-hidden />
+              <span className="driver-analysis__busy">Updating… </span>
+            </>
+          ) : null}
+          {frameworkMessage || runMessage || (isUpdating ? 'Accepting framework message' : '')}
+          {runMessage && frameworkMessage && runMessage !== frameworkMessage ? (
+            <span className="driver-analysis__muted"> · {runMessage}</span>
+          ) : null}
+        </div>
+      ) : null}
 
       <div className="talia-report__actions-bar" aria-label="Driver analysis actions">
         <button
@@ -382,37 +433,6 @@ const DriverAnalysisPresenter = ({
           Promote to source
         </button>
       </div>
-
-      {(isUpdating || frameworkMessage || runMessage) ? (
-        <div
-          className={`talia-callout driver-analysis__callout${isUpdating ? ' driver-analysis__callout--busy' : ''}`}
-          role="status"
-          aria-live="polite"
-        >
-          {isUpdating ? (
-            <>
-              <span className="driver-analysis__spinner" aria-hidden />
-              <span className="driver-analysis__busy">Updating… </span>
-            </>
-          ) : null}
-          {frameworkMessage || runMessage || (isUpdating ? 'Accepting framework message' : '')}
-          {runMessage && frameworkMessage && runMessage !== frameworkMessage ? (
-            <span className="driver-analysis__muted"> · {runMessage}</span>
-          ) : null}
-        </div>
-      ) : null}
-
-      {selectionFocus?.sailCodes?.length || selectionFocus?.shipCode ? (
-        <div className="driver-analysis__focus" aria-label="Framework selection">
-          <span className="driver-analysis__focus-label">Focus</span>
-          {selectionFocus.sailCodes?.length ? (
-            <span className="driver-analysis__focus-sail">{selectionFocus.sailCodes.join(', ')}</span>
-          ) : null}
-          {selectionFocus.shipCode ? (
-            <span className="driver-analysis__focus-meta">ship {selectionFocus.shipCode}</span>
-          ) : null}
-        </div>
-      ) : null}
 
       <ReportSnapshot
         visible={showSnapshot}
@@ -454,7 +474,7 @@ const DriverAnalysisPresenter = ({
         ]}
       />
 
-      <main className="talia-report__content">
+      <main className="talia-report__content talia-report__content--scroll">
         <section className="driver-analysis__story" aria-label="Historic to now projection">
           <HorizonChart
             series={series}
@@ -462,101 +482,100 @@ const DriverAnalysisPresenter = ({
             showAxisLabels={showAxisLabels}
             showTooltip={showTooltip}
           />
-
-          {selected ? (
-            <div className="driver-analysis__story-rail">
-              <div className="talia-card driver-analysis__card">
-                <p className="driver-analysis__kicker">Framework</p>
-                <ol className="driver-analysis__steps">
-                  <li>
-                    <strong>Historic</strong> — peerset prior band vs actual path; triangles mark decision windows.
-                  </li>
-                  <li>
-                    <strong>NOW</strong> — same axis on the live book (Groups/MR manage operations).
-                  </li>
-                  <li>
-                    <strong>Value</strong> — material/revenue gap then, euros at stake now.
-                  </li>
-                </ol>
-                <p className="driver-analysis__muted">
-                  {selected.subjectId}
-                  {selected.subject?.horizon === 'historic' && forwardPair
-                    ? ` → paired forward ${forwardPair.subjectId}`
-                    : ''}
-                  {' · '}{series?.clusterId}
-                </p>
-              </div>
-
-              {series?.forward ? (
-                <div className="talia-card driver-analysis__card">
-                  <p className="driver-analysis__kicker">At NOW</p>
-                  <p>
-                    Observed {fmtPct(series.forward.observed_lf)} vs prior {fmtPct(series.forward.prior_lf)}
-                    {' · '}
-                    {series.forward.material_at_stake_guests} guests / {fmtEuro(series.forward.revenue_at_stake)}
-                  </p>
-                  <p className="driver-analysis__muted">
-                    {(series.forward.drivers_of_gap || []).length
-                      ? `Gap drivers: ${series.forward.drivers_of_gap.join(', ')}`
-                      : 'Groups/MR own the book; this monetises the scientific gap.'}
-                  </p>
-                </div>
-              ) : null}
-
-              {moments.length ? (
-                <div className="talia-card driver-analysis__card">
-                  <p className="driver-analysis__kicker">Where / when decisions mattered</p>
-                  <ul className="driver-analysis__list driver-analysis__list--compact">
-                    {moments.map((m) => (
-                      <li key={`${m.when_label}-${m.posture}`}>
-                        <strong>{m.when_label}</strong> · {fmtPct(m.actual_lf)} vs prior {fmtPct(m.prior_lf)}
-                        {' → '}{fmtEuro(m.revenue_delta)}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-
-              {reasons[0] ? (
-                <div className="talia-card driver-analysis__card">
-                  <p className="driver-analysis__kicker">Why better future</p>
-                  <p>{reasons[0].statement}</p>
-                  <p className="driver-analysis__muted">{reasons[0].forward_implication}</p>
-                </div>
-              ) : null}
-
-              {ranks.length ? (
-                <div className="talia-card driver-analysis__card">
-                  <p className="driver-analysis__kicker">Residual drivers</p>
-                  <div className="driver-analysis__driver-bars">
-                    {ranks.slice(0, 5).map((r) => (
-                      <div key={r.feature} className="driver-analysis__driver-row">
-                        <span className="driver-analysis__driver-label">{r.feature}</span>
-                        <div className="driver-analysis__driver-track" aria-hidden>
-                          <div
-                            className="driver-analysis__driver-fill"
-                            style={{ width: `${Math.round(Math.min(1, Number(r.importance) || 0) * 100)}%` }}
-                          />
-                        </div>
-                        <span className="driver-analysis__driver-pct">
-                          {Math.round((Number(r.importance) || 0) * 100)}%
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
         </section>
 
-        <ReportDataDetails visible={showDetails} className="driver-analysis__details">
-          <div className="talia-card driver-analysis__card">
+        <ReportDataDetails visible={showDetails} className="driver-analysis__details" as="section">
+          {selected ? (
+            <div className="talia-card">
+              <p className="driver-analysis__kicker">Framework</p>
+              <ol className="driver-analysis__steps">
+                <li>
+                  <strong>Historic</strong> — peerset prior band vs actual path; triangles mark decision windows.
+                </li>
+                <li>
+                  <strong>NOW</strong> — same axis on the live book (Groups/MR manage operations).
+                </li>
+                <li>
+                  <strong>Value</strong> — material/revenue gap then, euros at stake now.
+                </li>
+              </ol>
+              <p className="driver-analysis__muted">
+                {selected.subjectId}
+                {selected.subject?.horizon === 'historic' && forwardPair
+                  ? ` → paired forward ${forwardPair.subjectId}`
+                  : ''}
+                {' · '}{series?.clusterId}
+              </p>
+            </div>
+          ) : null}
+
+          {series?.forward ? (
+            <div className="talia-card">
+              <p className="driver-analysis__kicker">At NOW</p>
+              <p>
+                Observed {fmtPct(series.forward.observed_lf)} vs prior {fmtPct(series.forward.prior_lf)}
+                {' · '}
+                {series.forward.material_at_stake_guests} guests / {fmtEuro(series.forward.revenue_at_stake)}
+              </p>
+              <p className="driver-analysis__muted">
+                {(series.forward.drivers_of_gap || []).length
+                  ? `Gap drivers: ${series.forward.drivers_of_gap.join(', ')}`
+                  : 'Groups/MR own the book; this monetises the scientific gap.'}
+              </p>
+            </div>
+          ) : null}
+
+          {moments.length ? (
+            <div className="talia-card">
+              <p className="driver-analysis__kicker">Where / when decisions mattered</p>
+              <ul className="driver-analysis__list driver-analysis__list--compact">
+                {moments.map((m) => (
+                  <li key={`${m.when_label}-${m.posture}`}>
+                    <strong>{m.when_label}</strong> · {fmtPct(m.actual_lf)} vs prior {fmtPct(m.prior_lf)}
+                    {' → '}{fmtEuro(m.revenue_delta)}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          {reasons[0] ? (
+            <div className="talia-card">
+              <p className="driver-analysis__kicker">Why better future</p>
+              <p>{reasons[0].statement}</p>
+              <p className="driver-analysis__muted">{reasons[0].forward_implication}</p>
+            </div>
+          ) : null}
+
+          {ranks.length ? (
+            <div className="talia-card">
+              <p className="driver-analysis__kicker">Residual drivers</p>
+              <div className="driver-analysis__driver-bars">
+                {ranks.slice(0, 5).map((r) => (
+                  <div key={r.feature} className="driver-analysis__driver-row">
+                    <span className="driver-analysis__driver-label">{r.feature}</span>
+                    <div className="driver-analysis__driver-track" aria-hidden>
+                      <div
+                        className="driver-analysis__driver-fill"
+                        style={{ width: `${Math.round(Math.min(1, Number(r.importance) || 0) * 100)}%` }}
+                      />
+                    </div>
+                    <span className="driver-analysis__driver-pct">
+                      {Math.round((Number(r.importance) || 0) * 100)}%
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          <div className="talia-card">
             <p className="driver-analysis__kicker">Evidence artifacts</p>
             <div ref={tableRef} className="talia-table" role="grid" />
           </div>
+
           {ranks.length ? (
-            <div className="talia-card driver-analysis__card">
+            <div className="talia-card">
               <p className="driver-analysis__kicker">Driver notes</p>
               <ul className="driver-analysis__list">
                 {ranks.map((r) => (

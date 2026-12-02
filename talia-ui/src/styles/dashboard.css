@@ -16,10 +16,21 @@
   min-height: 0;
   width: 100%;
   overflow: hidden;
-  background: var(--theme-bg-solid);
+  /* Shell canvas only — panel interiors use --theme-bg-solid / elevated / card. */
+  background: var(--theme-shell-bg, var(--theme-bg-solid));
   color: var(--theme-fg);
   font-size: var(--theme-font-size);
   font-family: var(--theme-font-family);
+  --dv-background: var(--theme-shell-bg, var(--theme-bg-solid));
+  --dv-group-view-background: var(--theme-shell-bg, var(--theme-bg-solid));
+  /* Transparent so .talia-report / panel content paints its own surface. */
+  --dv-panelview-background: transparent;
+  --dv-activegroup-background: transparent;
+  --dv-inactivegroup-background: var(--theme-shell-bg, var(--theme-bg-solid));
+  --dv-tabs-container-background: var(--theme-tab-strip-bg, var(--theme-header-bg, var(--theme-bg-elevated)));
+  --dv-titlebar-background: var(--theme-tab-strip-bg, var(--theme-header-bg, var(--theme-bg-elevated)));
+  --dv-separator-border: var(--theme-border);
+  --dv-foreground: var(--theme-fg);
 }
 
 /* ============================================================================
@@ -311,6 +322,17 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+  background: var(--theme-shell-bg, var(--theme-bg-solid));
+}
+
+/* Only the split chrome / empty canvas — not leaf panel content. */
+.dashboard-dockview .dv-splitview,
+.dashboard-dockview .dv-branch-node {
+  background: var(--theme-shell-bg, var(--theme-bg-solid));
+}
+
+.dashboard-dockview .dv-separator {
+  background: var(--theme-border) !important;
 }
 
 /* Dockview-supported custom tab renderer styles */

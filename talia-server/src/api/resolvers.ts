@@ -692,6 +692,7 @@ const COLUMN_TERMINOLOGY_DEFINITIONS_KEY = 'column_terminology_definitions';
 const USER_PROFILE_CATEGORY = 'ui_profile';
 const ROLE_CRITERIA_KEY_PREFIX = 'role_criteria:';
 const ROLE_COMPONENT_OPS_KEY_PREFIX = 'role_component_ops:';
+const ROLE_APPEARANCE_THEMES_KEY_PREFIX = 'role_appearance_themes:';
 const GAME_SETTINGS_CATEGORY = 'ui_game';
 const DEFAULT_GAME_ID = 'breakout';
 const INTEGRATIONS_CATEGORY = 'integrations';
@@ -713,6 +714,21 @@ const normalizeRoleKey = (value: any) => {
 };
 const roleCriteriaKey = (role: string) => `${ROLE_CRITERIA_KEY_PREFIX}${normalizeRoleKey(role)}`;
 const roleComponentOpsKey = (role: string) => `${ROLE_COMPONENT_OPS_KEY_PREFIX}${normalizeRoleKey(role)}`;
+const roleAppearanceThemesKey = (role: string) =>
+  `${ROLE_APPEARANCE_THEMES_KEY_PREFIX}${normalizeRoleKey(role)}`;
+
+const normalizeAllowedThemeKeys = (raw: any) => {
+  const obj = asPlainObject(raw);
+  const list = Array.isArray(obj.allowedThemeKeys)
+    ? obj.allowedThemeKeys
+    : Array.isArray(raw)
+      ? raw
+      : [];
+  const keys = list
+    .map((k: any) => String(k || '').trim())
+    .filter((k: string) => k.length > 0);
+  return [...new Set(keys)];
+};
 
 const asPlainObject = (raw: any) => (
   raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
@@ -2625,6 +2641,25 @@ export const resolvers = {
       }
     },
 
+    roleAppearanceThemes: async (_parent: any, args: any) => {
+      const role = normalizeRoleKey(args?.role);
+      try {
+        const stored = asPlainObject(
+          await configService.getSetting(USER_PROFILE_CATEGORY, roleAppearanceThemesKey(role))
+        );
+        const allowedThemeKeys = normalizeAllowedThemeKeys(stored);
+        return {
+          role,
+          allowedThemeKeys,
+          // Empty list means “use product default (all built-ins)” on the client.
+          updatedAt: stored.updatedAt || null,
+        };
+      } catch (error: any) {
+        console.error('Error getting role appearance themes:', error);
+        return { role, allowedThemeKeys: [], updatedAt: null };
+      }
+    },
+
     effectiveGlobalCriteria: async (_parent: any, args: any) => {
       const uid = normalizeUserId(args?.userId);
       const role = normalizeRoleKey(args?.role);
@@ -4346,6 +4381,30 @@ export const resolvers = {
         {
           displayName: `Role component operations (${role})`,
           description: 'Which Operations capabilities are allowed for this role per component',
+        }
+      );
+      return stamped;
+    },
+
+    saveRoleAppearanceThemes: async (_parent: any, args: any, context: any) => {
+      const requesterRole = normalizeRoleKey(context?.user?.role || context?.role);
+      if (requesterRole !== 'ADMIN' && requesterRole !== 'SUPER_USER') {
+        throw new Error('Only Admin can save role appearance themes');
+      }
+      const role = normalizeRoleKey(args?.role);
+      const allowedThemeKeys = normalizeAllowedThemeKeys(args?.themes);
+      const stamped = {
+        role,
+        allowedThemeKeys,
+        updatedAt: new Date().toISOString(),
+      };
+      await configService.upsertSetting(
+        USER_PROFILE_CATEGORY,
+        roleAppearanceThemesKey(role),
+        stamped,
+        {
+          displayName: `Role appearance themes (${role})`,
+          description: 'Palette theme keys allowed in the Style menu for this role',
         }
       );
       return stamped;

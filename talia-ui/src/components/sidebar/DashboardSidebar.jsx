@@ -177,6 +177,10 @@ function DashboardSidebar({
     setCardColorHex,
     tableHeaderIntensity,
     setTableHeaderIntensity,
+    panelHeaderColorHex,
+    setPanelHeaderColorHex,
+    panelHeaderIntensity,
+    setPanelHeaderIntensity,
     tabContrastIntensity,
     setTabContrastIntensity,
     tabColorHex,
@@ -1051,6 +1055,32 @@ function DashboardSidebar({
               <div className="dashboard-form-hint">Controls Tabulator header background for all tables globally.</div>
             </div>
             <div className="dashboard-form-group">
+              <label className="dashboard-form-label">Panel header: {panelHeaderIntensity}%</label>
+              <div className="dashboard-form-control-row">
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="5"
+                  value={panelHeaderIntensity}
+                  onChange={(event) => setPanelHeaderIntensity(Number(event.target.value))}
+                  className="dashboard-form-input dashboard-form-input--range dashboard-form-input--range-inline"
+                />
+                <TaliaTooltip content="Select panel header / dock tab-strip color" placement="bottom-left" delayMs={180}>
+                  <input
+                    type="color"
+                    className="dashboard-form-color-input"
+                    value={panelHeaderColorHex}
+                    onChange={(event) => setPanelHeaderColorHex(event.target.value)}
+                    aria-label="Panel header color"
+                  />
+                </TaliaTooltip>
+              </div>
+              <div className="dashboard-form-hint">
+                Dock tab strip and in-panel report title bars. Text contrast follows light or dark header automatically.
+              </div>
+            </div>
+            <div className="dashboard-form-group">
               <label className="dashboard-form-label">
                 Tab font: {Math.max(8, Math.round(fontSize * (Math.max(70, Math.min(140, tabFontScalePercent)) / 100)))}px
                 {' '}({tabFontScalePercent}% of {fontSize}px)
@@ -1160,7 +1190,7 @@ function DashboardSidebar({
                 Same options as the header visibility (eye) Style menu: saved appearance profiles first, then all palette themes from the registry.
               </div>
               <label className="dashboard-form-label" htmlFor="talia-custom-bg-color" style={{ marginTop: 'var(--theme-component-gap-md)' }}>
-                Background color
+                Shell background
               </label>
               <div
                 className="dashboard-form-control-row"
@@ -1171,14 +1201,14 @@ function DashboardSidebar({
                   marginTop: 'var(--theme-component-gap-xs)',
                 }}
               >
-                <TaliaTooltip content="Custom background (overrides preset gradient)" placement="bottom-left" delayMs={180}>
+                <TaliaTooltip content="Shell / gap background behind panels (theme-level)" placement="bottom-left" delayMs={180}>
                   <input
                     id="talia-custom-bg-color"
                     type="color"
                     className="dashboard-form-color-input dashboard-form-color-input--large"
                     value={backgroundColorPickerValue}
                     onChange={(event) => setCustomBackgroundHex(event.target.value)}
-                    aria-label="Pick custom background color"
+                    aria-label="Pick shell background color"
                   />
                 </TaliaTooltip>
                 <button
@@ -1191,7 +1221,7 @@ function DashboardSidebar({
                 </button>
               </div>
               <div className="dashboard-form-hint">
-                Chooses a solid base and a subtle gradient. Text and accents follow light or dark contrast automatically. Clear to return to the selected preset theme above.
+                Canvas behind and between panels only — does not recolour report interiors. Clear to match the selected Style palette.
               </div>
             </div>
             <div className="dashboard-form-group">

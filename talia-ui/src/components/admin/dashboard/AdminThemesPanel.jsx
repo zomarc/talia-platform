@@ -33,6 +33,10 @@ import {
   TALIA_UI_THEME_KEYS,
   mergeTaliaUiThemesFromDb,
 } from '../../../themes/taliaUiThemes';
+import {
+  buildBuiltinShipPack,
+  promoteProfileToPalette,
+} from '../../../lib/taliaThemePromote';
 
 const ROW_PROFILE = 'p';
 const ROW_PALETTE = 't';
@@ -761,6 +765,77 @@ const AdminThemesPanel = () => {
     }
   };
 
+  const handlePromoteProfileToPalette = async () => {
+    const parsed = parseRowKey(selectedRowKey);
+    if (parsed?.kind !== 'profile') return;
+    const prof = profiles.find((p) => p.id === parsed.id);
+    if (!prof) {
+      setMessage('Selected profile not found.');
+      return;
+    }
+    setSaveBusy(true);
+    setMessage('');
+    try {
+      const existingKeys = orderedPaletteKeys(dbThemes);
+      const promoted = promoteProfileToPalette(prof, {
+        mergedThemes: mergedPalettes,
+        builtinKeys: [...TALIA_UI_THEME_KEYS],
+        existingKeys,
+        overwrite: false,
+      });
+      if (!promoted.ok) {
+        setMessage(promoted.error || 'Promote failed');
+        return;
+      }
+      const next = { ...cloneThemes(dbThemes), [promoted.key]: promoted.theme };
+      await persistPalettes(next);
+      setMessage(
+        `Promoted “${prof.name}” → registry palette “${promoted.key}”. Assign it to roles under Role Criteria.`
+      );
+      await load();
+      setSelectedRowKey(rowKeyPalette(promoted.key));
+    } catch (e) {
+      setMessage(enhanceConfigSaveError(e?.message || 'Promote failed'));
+    } finally {
+      setSaveBusy(false);
+    }
+  };
+
+  const handleShipBuiltinPack = () => {
+    const parsed = parseRowKey(selectedRowKey);
+    if (parsed?.kind !== 'palette') {
+      setMessage('Select a registry or built-in palette row to ship.');
+      return;
+    }
+    const key = parsed.key;
+    const theme = mergedPalettes[key];
+    if (!theme) {
+      setMessage('Palette definition not found.');
+      return;
+    }
+    try {
+      const pack = buildBuiltinShipPack(key, {
+        label: theme.label || key,
+        swatch: theme.swatch,
+        bg: theme.bg,
+        palette: theme.palette || 'default',
+        defaultHeaderLogoUrl: theme.defaultHeaderLogoUrl ?? null,
+      });
+      const blob = new Blob([JSON.stringify(pack, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `builtin-theme-${key}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setMessage(
+        `Downloaded builtin-theme-${key}.json — run: node talia-ui/scripts/ship-builtin-theme.mjs path/to/that-file.json then commit taliaUiThemes.js`
+      );
+    } catch (e) {
+      setMessage(e?.message || 'Ship pack failed');
+    }
+  };
+
   const selectedParsed = parseRowKey(selectedRowKey);
   const removeButtonLabel =
     selectedParsed?.kind === 'profile'
@@ -891,8 +966,8 @@ const AdminThemesPanel = () => {
                 </label>
                 <p className="admin-access__hint">
                   {selectedParsed?.kind === 'profile'
-                    ? 'Profiles are saved in appearance settings (same as “Save As New” in the sidebar). Renaming updates the Style list for everyone in this config scope.'
-                    : 'Palette rows live in the Talia UI theme registry (colours / gradients). Renaming only changes the menu label unless you remove overrides.'}
+                    ? 'Profiles are authoring snapshots. Promote to palette to add a registry theme (assignable per role). Ship as built-in downloads a pack to merge into base Talia code.'
+                    : 'Palette rows live in the Talia UI theme registry (colours / gradients). Renaming only changes the menu label unless you remove overrides. Ship as built-in updates product defaults via the ship script.'}
                 </p>
                 {deleteReview ? (
                   <div className="admin-access__delete-review" role="region" aria-label="Confirm delete">
@@ -925,6 +1000,28 @@ const AdminThemesPanel = () => {
                     >
                       {saveBusy ? 'Saving…' : 'Save display name'}
                     </button>
+                    {selectedParsed?.kind === 'profile' ? (
+                      <button
+                        type="button"
+                        className="talia-btn"
+                        onClick={handlePromoteProfileToPalette}
+                        disabled={saveBusy}
+                        title="Create a registry palette from this profile so it can be assigned to roles"
+                      >
+                        Promote to palette
+                      </button>
+                    ) : null}
+                    {selectedParsed?.kind === 'palette' ? (
+                      <button
+                        type="button"
+                        className="talia-btn"
+                        onClick={handleShipBuiltinPack}
+                        disabled={saveBusy}
+                        title="Download a pack to merge into taliaUiThemes.js (ships with base Talia)"
+                      >
+                        Ship as built-in…
+                      </button>
+                    ) : null}
                     <button type="button" className="talia-btn" onClick={handleRemoveClick} disabled={saveBusy}>
                       {removeButtonLabel}
                     </button>

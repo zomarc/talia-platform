@@ -557,6 +557,18 @@ export const DEFAULT_COMPONENT_OPTIONS = {
     ],
     operations: [],
   },
+  'driver-analysis': {
+    views: [
+      VIEW_SNAPSHOT,
+      VIEW_DETAILS,
+      VIEW_FILTERS,
+      VIEW_LEGENDS,
+      VIEW_AXIS_LABELS,
+      VIEW_TOOLTIP,
+      VIEW_PROVENANCE,
+    ],
+    operations: [],
+  },
   'promo-explorer': {
     views: [VIEW_DENSITY, VIEW_SNAPSHOT, VIEW_DETAILS, VIEW_COLUMN_FILTERS, VIEW_PROVENANCE],
     operations: [],

@@ -4,9 +4,12 @@ Short names for product surfaces. GraphQL and database field names may differ; t
 
 ## Appearance
 
-- **Named appearance profile** — A saved bundle of UI appearance settings (fonts, spacing, colours where stored in profile settings). Shown in the Style menu as a named row users can pick or duplicate.
-- **Palette / UI theme** — A colour (and optional asset) definition in the Talia UI **theme registry** (built-in keys plus DB overrides). Often edited from Admin → Themes.
-- **Style menu** — The in-app control that lists **profiles** first, then **palette** themes. User-facing label “Style” refers to this combined picker, not a fourth separate object type.
+- **Named appearance profile** — A saved bundle of UI appearance settings (fonts, spacing, colours where stored in profile settings). Authored in Admin → Themes / sidebar Save As. Shown in the Style menu only for ADMIN / SUPER_USER.
+- **Palette / UI theme** — A colour (and optional asset) definition in the Talia UI **theme registry** (built-in keys plus DB overrides). Edited from Admin → Themes.
+- **Promote to palette** — Admin action that turns a named profile into a **registry palette** key (instance-wide, assignable to roles). Does not by itself change product source.
+- **Ship as built-in** — Admin action that exports a registry palette into base code (`TALIA_UI_THEMES` via the ship script) so it ships with Talia product defaults.
+- **Role theme set** — Per-role allow-list of palette keys (`role_appearance_themes:{ROLE}`). Configured in Role Criteria; empty means all built-in keys. Filters the Style menu for that role.
+- **Style menu** — The in-app control that lists **role-allowed palettes** (and, for admins, **profiles** first). User-facing label “Style” refers to this picker, not a fourth object type.
 
 Prefer **profile** vs **palette** in new copy instead of mixing “theme”, “style”, and “palette” interchangeably.
 

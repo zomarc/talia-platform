@@ -26,6 +26,8 @@
   /* Background colors */
   --theme-bg: linear-gradient(135deg, #111325 0%, #1a1d33 50%, #20243b 100%);
   --theme-bg-solid: #1a1d33;
+  /* Canvas behind/between Dockview panels only — do not use on .talia-report */
+  --theme-shell-bg: var(--theme-bg-solid);
   --theme-bg-elevated: #20243b;
   --theme-panel-bg: #252a44;
   

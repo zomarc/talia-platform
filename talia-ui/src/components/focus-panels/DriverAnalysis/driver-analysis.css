@@ -1,4 +1,4 @@
-/* Contain layout inside the Dockview panel — same contract as MR Retrospect. */
+/* Contain layout inside the Dockview panel — report-shell contract. */
 .driver-analysis {
   container-type: inline-size;
   container-name: driver-analysis;
@@ -16,7 +16,6 @@
   display: flex;
   flex-direction: column;
   gap: var(--theme-component-gap-sm, 8px);
-  overflow: hidden;
 }
 
 .driver-analysis--updating {
@@ -24,7 +23,6 @@
 }
 
 .driver-analysis__callout {
-  margin: 0 12px 8px;
   flex: 0 0 auto;
   display: flex;
   flex-wrap: wrap;
@@ -56,83 +54,24 @@
   to { transform: rotate(360deg); }
 }
 
-.driver-analysis__focus {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 6px 8px;
-  margin: 0 12px 8px;
-  font-size: 0.78rem;
-}
-
-.driver-analysis__focus-label {
-  color: var(--theme-text-secondary, #7c8ba0);
-  font-weight: 600;
-  text-transform: uppercase;
-  font-size: 0.65rem;
-  letter-spacing: 0.03em;
-}
-
-.driver-analysis__focus-sail {
+.driver-analysis .talia-report-filters__input--readonly {
   display: inline-flex;
   align-items: center;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--theme-accent, #5b9fd4) 18%, transparent);
-  color: var(--theme-fg, #e6ebff);
-  font-weight: 650;
+  min-height: 1.75rem;
+  border-style: dashed;
   font-variant-numeric: tabular-nums;
-}
-
-.driver-analysis__focus-meta {
-  color: var(--theme-text-secondary, #9aa8bc);
-  font-size: 0.75rem;
-}
-
-.driver-analysis__filter {
-  display: inline-flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  max-width: 100%;
-  font-size: 0.72rem;
-  color: var(--theme-text-secondary, #9aa8bc);
-}
-
-.driver-analysis__filter select {
-  width: min(100%, 420px);
-  min-width: 0;
-  padding: 4px 8px;
-  border-radius: 4px;
-  border: 1px solid color-mix(in srgb, var(--theme-border, #3a4558) 80%, transparent);
-  background: var(--theme-panel, #1a2230);
-  color: var(--theme-fg, #e6ebff);
+  opacity: 0.92;
 }
 
 .driver-analysis__story {
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
-  gap: 12px;
+  gap: var(--theme-component-gap-sm, 8px);
   align-items: stretch;
   margin: 0;
   min-height: 0;
   min-width: 0;
-  overflow: hidden;
-}
-
-@container driver-analysis (min-width: 880px) {
-  .driver-analysis__story {
-    flex-direction: row;
-  }
-
-  .driver-analysis__story-rail {
-    flex: 0 0 28%;
-    width: 28%;
-    max-width: 22rem;
-    min-width: 16rem;
-    overflow: auto;
-  }
 }
 
 .driver-analysis__chart-host {
@@ -143,9 +82,11 @@
   min-height: 12rem;
   height: 100%;
   padding: 8px 10px;
-  border: 1px solid color-mix(in srgb, var(--theme-border, #3a4558) 70%, transparent);
+  border: 1px solid var(--theme-border);
   border-radius: 6px;
-  background: color-mix(in srgb, var(--theme-panel, #1a2230) 92%, transparent);
+  /* Same surface as other report charts (MR Retrospect) — never force a dark panel. */
+  background: var(--theme-bg-elevated, var(--theme-bg-solid));
+  color: var(--theme-fg);
 }
 
 .driver-analysis__chart-host canvas {
@@ -161,23 +102,10 @@
   min-height: 12rem;
   padding: 24px;
   text-align: center;
-  color: var(--theme-text-secondary, #9aa8bc);
-  border: 1px dashed color-mix(in srgb, var(--theme-border, #3a4558) 80%, transparent);
+  color: var(--theme-text-secondary);
+  border: 1px dashed var(--theme-border);
   border-radius: 6px;
-}
-
-.driver-analysis__story-rail {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  flex: 0 1 auto;
-  min-width: 0;
-  min-height: 0;
-  overflow: auto;
-}
-
-.driver-analysis__card {
-  padding: 10px 12px;
+  background: var(--theme-bg-elevated, var(--theme-bg-solid));
 }
 
 .driver-analysis__kicker {
@@ -216,14 +144,6 @@
 .driver-analysis__list--compact {
   gap: 4px;
   font-size: 0.78rem;
-}
-
-.driver-analysis__drivers {
-  flex: 0 0 auto;
-  margin: 0;
-  padding: 10px 12px;
-  border: 1px solid color-mix(in srgb, var(--theme-border, #3a4558) 70%, transparent);
-  border-radius: 6px;
 }
 
 .driver-analysis__driver-bars {
@@ -268,7 +188,10 @@
 
 .driver-analysis__details {
   flex: 0 1 auto;
-  max-height: 36%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--theme-component-gap-sm, 8px);
+  max-height: 42%;
   min-height: 0;
   overflow: auto;
 }

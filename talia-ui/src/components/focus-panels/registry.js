@@ -1493,6 +1493,7 @@ export const componentRegistry = {
       views: [
         { ...VIEW_SNAPSHOT, default: true },
         { ...VIEW_DETAILS, default: false },
+        VIEW_FILTERS,
         VIEW_LEGENDS,
         VIEW_AXIS_LABELS,
         VIEW_TOOLTIP,

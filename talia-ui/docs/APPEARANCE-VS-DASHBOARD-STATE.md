@@ -30,6 +30,8 @@ Legacy code name **`focus-panels/`** = **registry report components** (implement
 
 - It should stay **self-contained and clear**: configure and persist **appearance** through **`ThemeContext.jsx`**, **`DashboardSidebar`** (primary), GraphQL **`appearanceSettings`**, plus baseline **`theme.css`** / `applyTheme()` in `main.jsx`. It does **not** define which panels are in a focus, and it is **not** the channel for **data filters** (that is global criteria + bus). **Do not** park Views/Operations or role criteria in ThemeContext.
 
+- **No cross-theme leak:** Style picks (named profile or palette) must **replace** the working appearance knobs. Switching Midnight ↔ Celestyal ↔ Porcelain must not leave another theme’s card/row/tab colours behind. Global criteria (ships, dates, range) are handled **separately** and must not live in appearance profiles. See [APPEARANCE-THEME-METHODOLOGY.md](./APPEARANCE-THEME-METHODOLOGY.md).
+
 ---
 
 ## 4. Global criteria (role baseline → user deltas → bus)

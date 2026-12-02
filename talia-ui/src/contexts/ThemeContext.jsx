@@ -1,8 +1,8 @@
 /**
  * ThemeProvider / useTheme — presentation (CSS tokens) only: fonts, colours, palette, named appearance profiles.
- * A USER has a ROLE (auth / sidebar admin UI); an ADMIN may define appearance profiles. FOCUS is layout of
- * components only — unrelated to this module. Persistence: GraphQL `appearanceSettings` → Supabase
- * `config_setting`. Global criteria: `talia:dashboard.globalCriteria`.
+ * Themes are appearance only and must not leak knobs across Style picks or touch business filters.
+ * See `docs/APPEARANCE-THEME-METHODOLOGY.md`. Global criteria stay on the dashboard config bus.
+ * Persistence: GraphQL `appearanceSettings` → Supabase `config_setting`.
  */
 
 /* eslint-disable react-refresh/only-export-components */
@@ -28,7 +28,14 @@ import {
   mergeTaliaUiThemesFromDb,
   resolveThemeDefaultHeaderLogoUrl,
 } from '../themes/taliaUiThemes';
+import {
+  buildPaletteStyleAppearance,
+  getDefaultAppearanceSettings,
+  mergeAppearanceSettings,
+} from '../themes/appearanceDefaults';
 import { publishDashboardGlobalConfig } from '../services/dashboardUiState';
+import { loadRoleAppearanceThemes } from '../services/data/roleCriteriaService';
+import { isAdmin, isSuperUser, normalizeRole } from '../utils/roleUtils';
 
 const ThemeContext = createContext();
 const LEGACY_APPEARANCE_MIGRATE_PREFIX = 'taliaAppearanceMigrated:';
@@ -154,6 +161,11 @@ const FONT_FAMILIES = {
     value: 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
     description: 'Modern, clean, highly readable'
   },
+  'Work Sans': {
+    name: 'Work Sans',
+    value: '"Work Sans", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+    description: 'Geometric modern sans — clear at small UI sizes'
+  },
   'IBM Plex Sans': {
     name: 'IBM Plex Sans',
     value: '"IBM Plex Sans", "Source Sans 3", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
@@ -224,6 +236,8 @@ export const useTheme = () => {
 export const ThemeProvider = ({ children }) => {
   const { user, loading: authLoading } = useSupabaseAuth();
   const appearanceUserId = resolveTaliaAppearanceUserId(user);
+  const userRole = normalizeRole(user?.role);
+  const canAuthorAppearanceProfiles = isAdmin(userRole) || isSuperUser(userRole);
 
   const [fontSize, setFontSize] = useState(10);
   const [fontFamily, setFontFamily] = useState('Inter');
@@ -244,6 +258,9 @@ export const ThemeProvider = ({ children }) => {
   const [tableHeaderColorHex, setTableHeaderColorHex] = useState('#3f5784');
   const [cardColorHex, setCardColorHex] = useState('#252a37');
   const [tableHeaderIntensity, setTableHeaderIntensity] = useState(60);
+  /** Dock tab-strip + in-panel `.talia-report__header` chrome */
+  const [panelHeaderColorHex, setPanelHeaderColorHex] = useState('#1a1d33');
+  const [panelHeaderIntensity, setPanelHeaderIntensity] = useState(72);
   const [tabContrastIntensity, setTabContrastIntensity] = useState(55);
   /** Active dock-tab tint (default warm amber — the previous helpful “orange” cue). */
   const [tabColorHex, setTabColorHex] = useState('#b08d57');
@@ -304,6 +321,8 @@ export const ThemeProvider = ({ children }) => {
   const [activeAppearanceProfileId, setActiveAppearanceProfileId] = useState('');
   const [appearanceDbLoaded, setAppearanceDbLoaded] = useState(false);
   const [themeRegistryFromDb, setThemeRegistryFromDb] = useState({ themes: {}, assets: {} });
+  /** Role allow-list for Style palettes; empty = product default (all built-in keys). */
+  const [roleAllowedThemeKeys, setRoleAllowedThemeKeys] = useState([]);
   const saveSettingsTimerRef = useRef(null);
   const saveProfilesTimerRef = useRef(null);
   /** Bumped when profiles are (re)loaded from the server so stale debounced saves cannot overwrite admin import / API writes. */
@@ -322,6 +341,14 @@ export const ThemeProvider = ({ children }) => {
     }
     return ordered;
   }, [mergedTaliaUiThemes]);
+
+  const styleAllowedPaletteKeys = useMemo(() => {
+    const allow = roleAllowedThemeKeys.length > 0
+      ? roleAllowedThemeKeys
+      : [...TALIA_UI_THEME_KEYS];
+    const allowSet = new Set(allow);
+    return taliaUiThemeKeysOrdered.filter((key) => allowSet.has(key));
+  }, [roleAllowedThemeKeys, taliaUiThemeKeysOrdered]);
 
   const normalizeBgColorKey = useCallback((value, fallback = 'midnight') => {
     if (typeof value !== 'string') return fallback;
@@ -383,6 +410,8 @@ export const ThemeProvider = ({ children }) => {
     tableHeaderColorHex,
     cardColorHex,
     tableHeaderIntensity,
+    panelHeaderColorHex,
+    panelHeaderIntensity,
     tabContrastIntensity,
     tabColorHex,
     tabFontScalePercent,
@@ -404,8 +433,12 @@ export const ThemeProvider = ({ children }) => {
     headerLogoUrl,
     headerLogoVisible,
     customBackgroundHex,
-  }), [fontFamily, fontSize, textIntensity, groupColorIntensity, rowColorIntensity, oddRowIntensity, evenRowIntensity, cardColorIntensity, componentPadding, bgColor, groupColorHex, rowHoverColorHex, oddRowColorHex, evenRowColorHex, tableHeaderColorHex, cardColorHex, tableHeaderIntensity, tabContrastIntensity, tabColorHex, tabFontScalePercent, tabInactiveIntensity, panelTitlesVisible, actionsVisible, controlsVisible, menuDisappearMs, hoverPreviewDelayMs, hoverPreviewOpacity, sidebarAutoCloseEnabled, sidebarAutoCloseMs, sidebarDisplayMode, calloutsVisible, chartLegendsVisible, gameSoundEnabled, defaultDisplayCurrency, tableLayoutMode, headerLogoUrl, headerLogoVisible, customBackgroundHex]);
+  }), [fontFamily, fontSize, textIntensity, groupColorIntensity, rowColorIntensity, oddRowIntensity, evenRowIntensity, cardColorIntensity, componentPadding, bgColor, groupColorHex, rowHoverColorHex, oddRowColorHex, evenRowColorHex,     tableHeaderColorHex, cardColorHex, tableHeaderIntensity, panelHeaderColorHex, panelHeaderIntensity, tabContrastIntensity, tabColorHex, tabFontScalePercent, tabInactiveIntensity, panelTitlesVisible, actionsVisible, controlsVisible, menuDisappearMs, hoverPreviewDelayMs, hoverPreviewOpacity, sidebarAutoCloseEnabled, sidebarAutoCloseMs, sidebarDisplayMode, calloutsVisible, chartLegendsVisible, gameSoundEnabled, defaultDisplayCurrency, tableLayoutMode, headerLogoUrl, headerLogoVisible, customBackgroundHex]);
 
+  /**
+   * Apply a full working-appearance object (defaults already merged at call sites).
+   * Style profile/palette picks and DB load must not partially merge leftovers.
+   */
   const applyAppearanceSettings = (settings) => {
     if (!settings || typeof settings !== 'object') return false;
     if (settings.fontFamily) setFontFamily(settings.fontFamily);
@@ -417,6 +450,9 @@ export const ThemeProvider = ({ children }) => {
     if (Number.isFinite(settings.evenRowIntensity)) setEvenRowIntensity(settings.evenRowIntensity);
     if (Number.isFinite(settings.cardColorIntensity)) setCardColorIntensity(settings.cardColorIntensity);
     if (Number.isFinite(settings.componentPadding)) setComponentPadding(settings.componentPadding);
+    if (settings.accentColor) setAccentColor(settings.accentColor);
+    if (settings.rowAccentColor) setRowAccentColor(settings.rowAccentColor);
+    if (settings.cardAccentColor) setCardAccentColor(settings.cardAccentColor);
     const rawBg =
       (Object.prototype.hasOwnProperty.call(settings, 'bgColor') && settings.bgColor != null && String(settings.bgColor).trim() !== '')
         ? String(settings.bgColor).trim()
@@ -449,6 +485,8 @@ export const ThemeProvider = ({ children }) => {
     if (settings.tableHeaderColorHex) setTableHeaderColorHex(settings.tableHeaderColorHex);
     if (settings.cardColorHex) setCardColorHex(settings.cardColorHex);
     if (Number.isFinite(settings.tableHeaderIntensity)) setTableHeaderIntensity(settings.tableHeaderIntensity);
+    if (settings.panelHeaderColorHex) setPanelHeaderColorHex(settings.panelHeaderColorHex);
+    if (Number.isFinite(settings.panelHeaderIntensity)) setPanelHeaderIntensity(settings.panelHeaderIntensity);
     if (Number.isFinite(settings.tabContrastIntensity)) setTabContrastIntensity(settings.tabContrastIntensity);
     if (settings.tabColorHex) setTabColorHex(settings.tabColorHex);
     if (Number.isFinite(settings.tabFontScalePercent)) setTabFontScalePercent(settings.tabFontScalePercent);
@@ -505,11 +543,16 @@ export const ThemeProvider = ({ children }) => {
     return true;
   };
 
-  const applyAppearanceProfile = (profileId) => {
-    const profile = appearanceProfiles.find((entry) => entry.id === profileId);
+  /** Full replace: defaults ⊕ settings so sparse blobs cannot leak prior knobs. */
+  const applyAppearanceSettingsReplace = (settings) => (
+    applyAppearanceSettings(mergeAppearanceSettings(settings))
+  );
+
+  const applyAppearanceProfile = (profileId, profilesList = appearanceProfiles) => {
+    const profile = profilesList.find((entry) => entry.id === profileId);
     if (!profile) return false;
     const s = profile.settings && typeof profile.settings === 'object' ? profile.settings : {};
-    applyAppearanceSettings(s);
+    applyAppearanceSettingsReplace(s);
     setActiveAppearanceProfileId(profile.id);
     return true;
   };
@@ -539,15 +582,26 @@ export const ThemeProvider = ({ children }) => {
     return profileId;
   };
 
-  /** Same ordered list as the header Style menu: saved profiles first, then palette theme keys. */
+  /**
+   * Header/sidebar Style menu: role-allowed palettes only.
+   * Named profiles appear only for ADMIN/SUPER_USER (authoring); end users see palettes alone.
+   */
   const appearanceStyleSelectOptions = useMemo(() => {
-    const paletteOpts = taliaUiThemeKeysOrdered.map((key) => ({
+    const paletteKeys = styleAllowedPaletteKeys.length > 0
+      ? styleAllowedPaletteKeys
+      : [...TALIA_UI_THEME_KEYS];
+    const paletteOpts = paletteKeys.map((key) => ({
       key,
       label: mergedTaliaUiThemes[key]?.label || key,
     }));
-    if (appearanceProfiles.length === 0) return paletteOpts;
+    if (!canAuthorAppearanceProfiles || appearanceProfiles.length === 0) return paletteOpts;
     return [...appearanceProfiles.map((p) => ({ key: p.id, label: p.name })), ...paletteOpts];
-  }, [appearanceProfiles, mergedTaliaUiThemes, taliaUiThemeKeysOrdered]);
+  }, [
+    appearanceProfiles,
+    canAuthorAppearanceProfiles,
+    mergedTaliaUiThemes,
+    styleAllowedPaletteKeys,
+  ]);
 
   const appearanceStyleSelectValue = useMemo(() => {
     if (activeAppearanceProfileId && appearanceProfiles.some((p) => p.id === activeAppearanceProfileId)) {
@@ -565,52 +619,36 @@ export const ThemeProvider = ({ children }) => {
 
   useEffect(() => {
     if (authLoading) return undefined;
-    setFontSize(10);
-    setFontFamily('Inter');
-    setTextIntensity(45);
-    setGroupColorIntensity(60);
-    setRowColorIntensity(40);
-    setOddRowIntensity(40);
-    setCardColorIntensity(40);
-    setEvenRowIntensity(20);
-    setComponentPadding(50);
-    setAccentColor('blue');
-    setRowAccentColor('slate');
-    setCardAccentColor('slate');
-    setGroupColorHex('#385c94');
-    setRowHoverColorHex('#7890a8');
-    setOddRowColorHex('#c8cdd7');
-    setEvenRowColorHex('#ffffff');
-    setTableHeaderColorHex('#3f5784');
-    setCardColorHex('#252a37');
-    setTableHeaderIntensity(60);
-    setTabContrastIntensity(55);
-    setTabColorHex('#b08d57');
-    setTabFontScalePercent(100);
-    setTabInactiveIntensity(35);
-    setPanelTitlesVisible(true);
-    setActionsVisible(true);
-    setControlsVisible(true);
-    setMenuDisappearMs(normalizeMenuDisappearMs(undefined, 5000));
-    setHoverPreviewDelayMs(normalizeHoverPreviewDelayMs(undefined, 10));
-    setHoverPreviewOpacity(normalizeHoverPreviewOpacity(undefined, 88));
-    setSidebarAutoCloseEnabled(false);
-    setSidebarAutoCloseMs(normalizeSidebarAutoCloseMs(undefined, 8000));
-    setSidebarDisplayMode(normalizeSidebarDisplayMode(undefined, 'panel'));
-    setCalloutsVisible(false);
-    setChartLegendsVisible(true);
-    setGameSoundEnabled(true);
-    setDefaultDisplayCurrencyState(normalizeDefaultDisplayCurrency(undefined, inferLocaleDefaultCurrency()));
-    setTableLayoutModeState('best');
+    applyAppearanceSettings({
+      ...getDefaultAppearanceSettings(),
+      defaultDisplayCurrency: normalizeDefaultDisplayCurrency(undefined, inferLocaleDefaultCurrency()),
+    });
     setAppearanceProfiles([]);
     setActiveAppearanceProfileId('');
-    setBgColorState('midnight');
-    setHeaderLogoUrl('');
-    setHeaderLogoVisible(true);
-    setCustomBackgroundHexState('');
     setAppearanceDbLoaded(false);
+    setRoleAllowedThemeKeys([]);
     return undefined;
   }, [authLoading, appearanceUserId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (authLoading) return undefined;
+
+    const loadRoleThemes = async () => {
+      const result = await loadRoleAppearanceThemes(userRole, {
+        component: 'ThemeContext',
+      });
+      if (cancelled) return;
+      setRoleAllowedThemeKeys(
+        Array.isArray(result?.allowedThemeKeys) ? result.allowedThemeKeys : []
+      );
+    };
+
+    loadRoleThemes();
+    return () => {
+      cancelled = true;
+    };
+  }, [authLoading, userRole]);
 
   useEffect(() => {
     let cancelled = false;
@@ -655,27 +693,36 @@ export const ThemeProvider = ({ children }) => {
         const dbHasSettings = payload?.settings && typeof payload.settings === 'object'
           && Object.keys(payload.settings).length > 0;
 
-        if (dbHasSettings) {
-          applyAppearanceSettings(payload.settings);
-        }
+        const loadedProfiles = Array.isArray(payload?.profiles)
+          ? payload.profiles
+            .filter((entry) => entry?.id)
+            .map((entry) => ({
+              id: entry.id,
+              name: String(entry.name || '').trim() || `Profile ${String(entry.id).slice(-6)}`,
+              settings: entry.settings && typeof entry.settings === 'object' ? entry.settings : {},
+              updatedAt: entry.updatedAt || new Date().toISOString()
+            }))
+          : [];
         if (Array.isArray(payload?.profiles)) {
-          if (payload.profiles.length > 0) {
-            setAppearanceProfiles(
-              payload.profiles
-                .filter((entry) => entry?.id)
-                .map((entry) => ({
-                  id: entry.id,
-                  name: String(entry.name || '').trim() || `Profile ${String(entry.id).slice(-6)}`,
-                  settings: entry.settings && typeof entry.settings === 'object' ? entry.settings : {},
-                  updatedAt: entry.updatedAt || new Date().toISOString()
-                }))
-            );
-          } else {
-            setAppearanceProfiles([]);
-          }
+          setAppearanceProfiles(loadedProfiles);
         }
-        if (typeof payload?.activeProfileId === 'string' && payload.activeProfileId) {
-          setActiveAppearanceProfileId(payload.activeProfileId);
+
+        const activeId =
+          typeof payload?.activeProfileId === 'string' && payload.activeProfileId
+            ? payload.activeProfileId
+            : '';
+        const activeProfile = activeId
+          ? loadedProfiles.find((entry) => entry.id === activeId)
+          : null;
+
+        // Active profile wins (full replace). Otherwise flat settings over defaults.
+        if (activeProfile) {
+          applyAppearanceProfile(activeId, loadedProfiles);
+        } else {
+          if (dbHasSettings) {
+            applyAppearanceSettingsReplace(payload.settings);
+          }
+          setActiveAppearanceProfileId('');
         }
 
         const migrateKey =
@@ -717,7 +764,7 @@ export const ThemeProvider = ({ children }) => {
                   purpose: `One-time legacy appearance migration for Talia user ${userId}`,
                   tableName: 'config_setting'
                 });
-                applyAppearanceSettings(legacyFs);
+                applyAppearanceSettingsReplace(legacyFs);
               } else if (migrateActiveOnly) {
                 await trackedFetchGraphql({
                   query: SAVE_APPEARANCE_SETTINGS_MUTATION,
@@ -882,7 +929,7 @@ export const ThemeProvider = ({ children }) => {
         clearTimeout(saveSettingsTimerRef.current);
       }
     };
-  }, [appearanceDbLoaded, appearanceUserId, fontFamily, fontSize, textIntensity, groupColorIntensity, rowColorIntensity, oddRowIntensity, evenRowIntensity, cardColorIntensity, componentPadding, bgColor, customBackgroundHex, headerLogoUrl, headerLogoVisible, groupColorHex, rowHoverColorHex, oddRowColorHex, evenRowColorHex, tableHeaderColorHex, cardColorHex, tableHeaderIntensity, tabContrastIntensity, tabColorHex, tabFontScalePercent, tabInactiveIntensity, panelTitlesVisible, actionsVisible, controlsVisible, menuDisappearMs, hoverPreviewDelayMs, hoverPreviewOpacity, sidebarAutoCloseEnabled, sidebarAutoCloseMs, sidebarDisplayMode, calloutsVisible, chartLegendsVisible, gameSoundEnabled, defaultDisplayCurrency, tableLayoutMode, activeAppearanceProfileId]);
+  }, [appearanceDbLoaded, appearanceUserId, fontFamily, fontSize, textIntensity, groupColorIntensity, rowColorIntensity, oddRowIntensity, evenRowIntensity, cardColorIntensity, componentPadding, bgColor, customBackgroundHex, headerLogoUrl, headerLogoVisible, groupColorHex, rowHoverColorHex, oddRowColorHex, evenRowColorHex, tableHeaderColorHex, cardColorHex, tableHeaderIntensity, panelHeaderColorHex, panelHeaderIntensity, tabContrastIntensity, tabColorHex, tabFontScalePercent, tabInactiveIntensity, panelTitlesVisible, actionsVisible, controlsVisible, menuDisappearMs, hoverPreviewDelayMs, hoverPreviewOpacity, sidebarAutoCloseEnabled, sidebarAutoCloseMs, sidebarDisplayMode, calloutsVisible, chartLegendsVisible, gameSoundEnabled, defaultDisplayCurrency, tableLayoutMode, activeAppearanceProfileId]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -1056,26 +1103,17 @@ export const ThemeProvider = ({ children }) => {
       return h ? hexToRgb(h) : null;
     })();
 
-    let warmMed;
-    let lightPalette;
-    let s;
-    let g1;
-    let g2;
-    if (customBgRgb) {
-      s = customBgRgb;
-      g1 = mixRgb(customBgRgb, [0, 0, 0], 0.18);
-      g2 = mixRgb(customBgRgb, [255, 255, 255], 0.14);
-      const luma = ((0.2126 * s[0]) + (0.7152 * s[1]) + (0.0722 * s[2])) / 255;
-      lightPalette = luma > 0.55;
-      warmMed = false;
-    } else {
-      warmMed = uiTheme.palette === 'warmMediterranean';
-      lightPalette = uiTheme.palette === 'light';
-      const bg = uiTheme.bg;
-      s = bg.solid;
-      g1 = bg.g1;
-      g2 = bg.g2;
-    }
+    // Palette owns panel surfaces + text/accents. Shell background is separate
+    // (gaps behind Dockview only) and must not rewrite --theme-bg-solid.
+    const warmMed = uiTheme.palette === 'warmMediterranean';
+    const lightPalette = uiTheme.palette === 'light';
+    const bg = uiTheme.bg || { solid: [26, 29, 51], g1: [17, 19, 37], g2: [32, 36, 59] };
+    const s = bg.solid;
+    const g1 = bg.g1;
+    const g2 = bg.g2;
+    const shellRgb = customBgRgb || s;
+    const shellG1 = customBgRgb ? mixRgb(customBgRgb, [0, 0, 0], 0.18) : g1;
+    const shellG2 = customBgRgb ? mixRgb(customBgRgb, [255, 255, 255], 0.14) : g2;
 
     // Global text intensity — dark text on light themes, light text on dark
     const tt = textIntensity / 100;
@@ -1097,8 +1135,14 @@ export const ThemeProvider = ({ children }) => {
       root.style.setProperty('--theme-text-muted', `rgba(${fgR}, ${fgG}, ${fgB}, ${lerp(0.42, 0.76, tt)})`);
     }
 
+    // Panel / content surface (Style palette) — never replaced by Shell background picker.
     root.style.setProperty('--theme-bg-solid', `rgb(${s.join(',')})`);
-    root.style.setProperty('--theme-bg', `linear-gradient(135deg, rgb(${g1.join(',')}) 0%, rgb(${s.join(',')}) 50%, rgb(${g2.join(',')}) 100%)`);
+    // Canvas behind/between panels only.
+    root.style.setProperty('--theme-shell-bg', `rgb(${shellRgb.join(',')})`);
+    root.style.setProperty(
+      '--theme-bg',
+      `linear-gradient(135deg, rgb(${shellG1.join(',')}) 0%, rgb(${shellRgb.join(',')}) 50%, rgb(${shellG2.join(',')}) 100%)`
+    );
 
     root.dataset.taliaBgColor = customBgRgb ? 'custom' : bgColor;
     root.dataset.taliaUiTheme = customBgRgb ? 'custom' : bgColor;
@@ -1204,20 +1248,56 @@ export const ThemeProvider = ({ children }) => {
       root.style.setProperty('--theme-table-row-hover', 'rgba(13, 148, 136, 0.16)');
       root.style.setProperty('--theme-table-row-selected', 'rgba(13, 148, 136, 0.28)');
       root.style.setProperty('--theme-table-row-selected-hover', 'rgba(13, 148, 136, 0.38)');
+      root.style.setProperty('--theme-table-row-selected-accent', 'rgba(13, 148, 136, 0.95)');
     } else if (lightPalette) {
       root.style.setProperty('--theme-table-row-hover', 'rgba(37, 99, 235, 0.07)');
       root.style.setProperty('--theme-table-row-selected', 'rgba(37, 99, 235, 0.12)');
       root.style.setProperty('--theme-table-row-selected-hover', 'rgba(37, 99, 235, 0.18)');
+      root.style.setProperty('--theme-table-row-selected-accent', 'rgba(37, 99, 235, 0.95)');
     } else {
+      // Clear palette-specific overrides so theme.css defaults apply (no leak).
       root.style.removeProperty('--theme-table-row-selected');
       root.style.removeProperty('--theme-table-row-selected-hover');
+      root.style.removeProperty('--theme-table-row-selected-accent');
     }
     root.style.setProperty('--theme-tabulator-header-bg', `rgba(${headerRgb.join(',')}, ${lerp(0.20, 0.74, th)})`);
     root.style.setProperty('--theme-tabulator-header-border', `rgba(${headerRgb.join(',')}, ${lerp(0.30, 0.88, th)})`);
     root.style.setProperty('--theme-tabulator-header-text', `rgba(${headerTextR}, ${headerTextG}, ${headerTextB}, ${headerTextAlpha})`);
     root.style.setProperty('--theme-card-bg', `rgba(${cardRgb.join(',')}, ${lerp(0.40, 1.00, tc)})`);
 
-    // Dock tab strip (Appearance → Tab color / contrast / inactive dim)
+    // Panel headers: report title bar + dock tab strip chrome
+    const tPanelHeader = panelHeaderIntensity / 100;
+    const panelHeaderRgb = hexToRgb(panelHeaderColorHex) || [26, 29, 51];
+    const panelHeaderLuma = (
+      (panelHeaderRgb[0] * 0.2126) + (panelHeaderRgb[1] * 0.7152) + (panelHeaderRgb[2] * 0.0722)
+    ) / 255;
+    const panelHeaderIsLight = panelHeaderLuma > 0.56;
+    root.style.setProperty(
+      '--theme-header-bg',
+      `rgba(${panelHeaderRgb.join(',')}, ${lerp(0.35, 1.00, tPanelHeader)})`
+    );
+    root.style.setProperty(
+      '--theme-header-border',
+      `rgba(${panelHeaderRgb.join(',')}, ${lerp(0.20, 0.55, tPanelHeader)})`
+    );
+    if (panelHeaderIsLight) {
+      root.style.setProperty(
+        '--theme-header-text',
+        `rgba(${lerpInt(28, 18, tt)}, ${lerpInt(34, 22, tt)}, ${lerpInt(48, 30, tt)}, ${lerp(0.86, 0.98, tt)})`
+      );
+    } else {
+      root.style.setProperty(
+        '--theme-header-text',
+        `rgba(${lerpInt(180, 248, tt)}, ${lerpInt(188, 250, tt)}, ${lerpInt(200, 252, tt)}, ${lerp(0.78, 0.98, tt)})`
+      );
+    }
+    // Dock tab strip follows panel header chrome so Style can tune both together.
+    root.style.setProperty(
+      '--theme-tab-strip-bg',
+      `rgba(${panelHeaderRgb.join(',')}, ${lerp(0.45, 1.00, tPanelHeader)})`
+    );
+
+    // Dock tab pills (Appearance → Tab color / contrast / inactive dim)
     // Note: local `lerp` already returns a string via toFixed(2).
     const tTab = tabContrastIntensity / 100;
     const tInactive = tabInactiveIntensity / 100;
@@ -1247,11 +1327,6 @@ export const ThemeProvider = ({ children }) => {
       '--theme-tab-active-accent',
       `rgba(${tabRgb.join(',')}, ${lerp(0.70, 1, tTab)})`
     );
-    if (lightPalette) {
-      root.style.setProperty('--theme-tab-strip-bg', `rgba(15, 23, 42, ${lerp(0.02, 0.055, tTab)})`);
-    } else {
-      root.style.setProperty('--theme-tab-strip-bg', `rgba(255, 255, 255, ${lerp(0.02, 0.07, tTab)})`);
-    }
 
     // Elevated surfaces blend background base with card accent tint
     if (lightPalette) {
@@ -1271,7 +1346,7 @@ export const ThemeProvider = ({ children }) => {
     // Re-sync Chart.js globals with current CSS variables
     initChartDefaults();
 
-  }, [fontSize, selectedFont, textIntensity, groupColorIntensity, rowColorIntensity, oddRowIntensity, cardColorIntensity, evenRowIntensity, componentPadding, accentColor, rowAccentColor, cardAccentColor, groupColorHex, rowHoverColorHex, oddRowColorHex, evenRowColorHex, tableHeaderColorHex, cardColorHex, tableHeaderIntensity, tabContrastIntensity, tabColorHex, tabFontScalePercent, tabInactiveIntensity, bgColor, customBackgroundHex, menuDisappearMs, hoverPreviewDelayMs, hoverPreviewOpacity, mergedTaliaUiThemes]);
+  }, [fontSize, selectedFont, textIntensity, groupColorIntensity, rowColorIntensity, oddRowIntensity, cardColorIntensity, evenRowIntensity, componentPadding, accentColor, rowAccentColor, cardAccentColor, groupColorHex, rowHoverColorHex, oddRowColorHex, evenRowColorHex, tableHeaderColorHex, cardColorHex, tableHeaderIntensity, panelHeaderColorHex, panelHeaderIntensity, tabContrastIntensity, tabColorHex, tabFontScalePercent, tabInactiveIntensity, bgColor, customBackgroundHex, menuDisappearMs, hoverPreviewDelayMs, hoverPreviewOpacity, mergedTaliaUiThemes]);
 
   const applyAppearanceStyleSelectKey = (rawNext) => {
     const key =
@@ -1281,18 +1356,21 @@ export const ThemeProvider = ({ children }) => {
     if (!key || !appearanceStyleSelectOptions.some((o) => o.key === key)) return;
     const profile = appearanceProfiles.find((p) => p.id === key);
     if (profile) {
-      const s = profile.settings && typeof profile.settings === 'object' ? profile.settings : {};
-      applyAppearanceSettings(s);
-      setActiveAppearanceProfileId(profile.id);
+      applyAppearanceProfile(profile.id);
       return;
     }
     if (
       Object.prototype.hasOwnProperty.call(mergedTaliaUiThemes, key)
       || taliaUiThemeKeysOrdered.includes(key)
     ) {
+      // Palette Style pick = full defaults ⊕ palette surfaces (no leftover knobs).
+      const meta = mergedTaliaUiThemes[key];
+      const next = buildPaletteStyleAppearance(key, meta);
+      const themeLogo = resolveThemeDefaultHeaderLogoForTheme(key);
+      next.headerLogoUrl = themeLogo || '';
+      next.headerLogoVisible = true;
+      applyAppearanceSettings(next);
       setActiveAppearanceProfileId('');
-      setCustomBackgroundHex('');
-      setBgColor(key);
     }
   };
 
@@ -1360,6 +1438,10 @@ export const ThemeProvider = ({ children }) => {
     setCardColorHex,
     tableHeaderIntensity,
     setTableHeaderIntensity,
+    panelHeaderColorHex,
+    setPanelHeaderColorHex,
+    panelHeaderIntensity,
+    setPanelHeaderIntensity,
     tabContrastIntensity,
     setTabContrastIntensity,
     tabColorHex,

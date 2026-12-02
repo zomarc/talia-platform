@@ -36,6 +36,18 @@ const SAVE_ROLE_COMPONENT_OPS_MUTATION = `
   }
 `;
 
+const ROLE_APPEARANCE_THEMES_QUERY = `
+  query RoleAppearanceThemes($role: String!) {
+    roleAppearanceThemes(role: $role)
+  }
+`;
+
+const SAVE_ROLE_APPEARANCE_THEMES_MUTATION = `
+  mutation SaveRoleAppearanceThemes($role: String!, $themes: JSON!) {
+    saveRoleAppearanceThemes(role: $role, themes: $themes)
+  }
+`;
+
 const SAVE_USER_CRITERIA_OVERRIDE_MUTATION = `
   mutation SaveUserCriteriaOverride($userId: String!, $criteria: JSON!, $locked: Boolean) {
     saveUserCriteriaOverride(userId: $userId, criteria: $criteria, locked: $locked)
@@ -132,6 +144,56 @@ export const saveRoleComponentOps = async (role, ops, { component = 'Admin Role 
     tableName: 'config_setting',
   });
   return asObject(data?.saveRoleComponentOps);
+};
+
+/** @returns {{ role: string, allowedThemeKeys: string[], updatedAt?: string|null }} */
+export const loadRoleAppearanceThemes = async (role, { component = 'Role Appearance Themes' } = {}) => {
+  const targetRole = String(role || GraphQLUtils.getUserRole?.() || 'USER').toUpperCase();
+  try {
+    const data = await trackedFetchGraphql({
+      query: ROLE_APPEARANCE_THEMES_QUERY,
+      variables: { role: targetRole },
+      component,
+      purpose: `Load role appearance themes for ${targetRole}`,
+      tableName: 'config_setting',
+    });
+    const payload = asObject(data?.roleAppearanceThemes);
+    const keys = Array.isArray(payload.allowedThemeKeys)
+      ? payload.allowedThemeKeys.map((k) => String(k || '').trim()).filter(Boolean)
+      : [];
+    return {
+      role: payload.role || targetRole,
+      allowedThemeKeys: [...new Set(keys)],
+      updatedAt: payload.updatedAt ?? null,
+    };
+  } catch (error) {
+    console.warn('[roleAppearanceThemes] load skipped:', error?.message || error);
+    return { role: targetRole, allowedThemeKeys: [], updatedAt: null };
+  }
+};
+
+export const saveRoleAppearanceThemes = async (
+  role,
+  themes,
+  { component = 'Admin Role Appearance Themes' } = {}
+) => {
+  const targetRole = String(role || 'USER').toUpperCase();
+  const allowedThemeKeys = Array.isArray(themes?.allowedThemeKeys)
+    ? themes.allowedThemeKeys
+    : Array.isArray(themes)
+      ? themes
+      : [];
+  const data = await trackedFetchGraphql({
+    query: SAVE_ROLE_APPEARANCE_THEMES_MUTATION,
+    variables: {
+      role: targetRole,
+      themes: { allowedThemeKeys: [...new Set(allowedThemeKeys.map((k) => String(k || '').trim()).filter(Boolean))] },
+    },
+    component,
+    purpose: `Save role appearance themes for ${targetRole}`,
+    tableName: 'config_setting',
+  });
+  return asObject(data?.saveRoleAppearanceThemes);
 };
 
 export const saveUserCriteriaOverride = async (

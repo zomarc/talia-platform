@@ -28,7 +28,7 @@ import {
 import {
   getMrModelColor,
   getMrRoleColor,
-} from '../../../lib/mrModels/index.js';
+} from '../../../lib/mrModels/display.js';
 import { payloadFromReport, registerPanelDataExport } from '../../../lib/panelDataExport';
 import ReportDataDetails from '../../shared/ReportDataDetails';
 import ReportProvenance from '../../shared/ReportProvenance';

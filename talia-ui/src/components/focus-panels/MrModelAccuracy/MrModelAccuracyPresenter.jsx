@@ -12,12 +12,14 @@ import {
   ACCURACY_OVER_TIME_MODEL_IDS,
   buildAccuracyOverTimeChartModel,
   formatSizeBandLabel,
-  getMrModelColor,
   OBSERVATION_DTD_OPTIONS,
   pointRadiusForRequested,
   SR00_ID,
-  withMrColorAlpha,
 } from '../../../lib/mrModels/index.js';
+import {
+  getMrModelColor,
+  withMrColorAlpha,
+} from '../../../lib/mrModels/display.js';
 import { useReportShellOptions } from '../../../hooks/useReportShellOptions';
 import { SHIP_FILTER_ALL } from '../../../hooks/useGlobalShipFilter';
 import ReportSnapshot from '../../shared/ReportSnapshot';

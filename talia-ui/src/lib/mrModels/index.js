@@ -118,18 +118,7 @@ export {
   formatSizeBandLabel,
 } from './accuracyOverTime.js';
 
-export {
-  MR_MODEL_SERIES_INDEX,
-  MR_ROLE_SERIES_INDEX,
-  MR_MODEL_PRINT_COLORS,
-  MR_ROLE_PRINT_COLORS,
-  getMrModelColor,
-  getMrModelPrintColor,
-  getMrRoleColor,
-  getMrRolePrintColor,
-  getMrModelColors,
-  getMrRoleColors,
-  withMrColorAlpha,
-  mrModelDatasetStyle,
-  mrRoleDatasetStyle,
-} from './display.js';
+// Chart/print colors live in ./display.js — import that module from UI only.
+// Do not re-export it here: GraphQL mounts talia-ui and loads this barrel via
+// mrPathRescore / sourceMrPath; display pulls chart.js which is not in the
+// server image.

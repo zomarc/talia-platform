@@ -26,6 +26,11 @@ layer.
 - Group focus (not inventory_item) — `talia:group.select` / `talia:group.clear`
   via `emitGroupSelect` / `emitGroupClear`. Payload always includes `group_id`.
   Sail scope changes clear group unless the new sail select carries `group_id`.
+- `link_panels` (default true): pass `false` for local emphasis that still
+  publishes the bus message. Listeners must use `shouldFollowGroupSelect(detail)`.
+  MSE follows linked `group.select` (sail_code or ship + sail_date_from).
+  Groups Explorer highlights the matching group in its current sail list.
+  Do not pair Accuracy Link with `emitSailSelect` — that refetches GE’s query.
 - Sail/ship translation happens **at emit time**. Selections are enriched via
   `inventory_item.reference_sail_code` before dispatch, so every event carries:
   `reference_sail_code`, `ship_code`, `ship_name`, `sail_codes[]`, and `canonical_scope`.

@@ -335,6 +335,12 @@
   background: var(--theme-border) !important;
 }
 
+/*
+ * Full-width expand is native Dockview maximize only (lib/dockviewMaximize.js).
+ * Do not rewrite .dv-view left/width here — that poisons sash sizing and leaves
+ * cream mid-layout gutters after restore / fromJSON.
+ */
+
 /* Dockview-supported custom tab renderer styles */
 .dashboard-dockview .talia-dv-tab {
   display: flex;

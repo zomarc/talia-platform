@@ -61,6 +61,16 @@ export const resolveEffectiveCriteriaDateWindow = ({
     source = rangeFrom || rangeTo ? 'date+month' : 'month';
   }
 
+  // DATE ∩ MONTH with no overlap (e.g. -60d ∩ May 2027) — do not return an inverted window.
+  if (from && to && from > to) {
+    return {
+      from: null,
+      to: null,
+      source: 'empty',
+      departureMonth: monthKey,
+    };
+  }
+
   if (!from && !to && fallback?.from) {
     return {
       from: fallback.from,
@@ -89,6 +99,7 @@ export const formatCriteriaDateSummary = ({
   const rangePart = from || to
     ? `${from || '…'} → ${to || '…'}`
     : 'All dates';
+  if (source === 'empty') return 'No DATE ∩ MONTH overlap';
   if (source === 'fallback') return `Default window ${rangePart}`;
   if (monthKey === ALL_DEPARTURE_MONTH_KEY) return `DATE ${rangePart}`;
   return `MONTH ${monthLabel} · ${rangePart}`;

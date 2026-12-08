@@ -12,9 +12,9 @@ import {
   applyAxisLabelVisibility,
   getChartColors,
   getChartOptions,
-  getSeriesColors,
 } from '../../../lib/chartConfig';
 import { formatDayMonYear, formatMonYear } from '../../../lib/dateFormat';
+import { getMrRoleColor } from '../../../lib/mrModels/index.js';
 import { registerPanelDataExport } from '../../../lib/panelDataExport';
 import { buildSourceMrReviewExport } from '../../../lib/sourceMrReviewPrint';
 import { captureSourceMrPrintCharts } from '../../../lib/sourceMrReviewPrintCharts';
@@ -125,7 +125,8 @@ const SourceMrGapChart = ({ rows, showLegends, showAxisLabels, showTooltip }) =>
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !rows.length) return undefined;
-    const colors = getSeriesColors();
+    const sourceColor = getMrRoleColor('source');
+    const taliaColor = getMrRoleColor('talia');
     const chart = new Chart(canvas, {
       type: 'bar',
       data: {
@@ -134,15 +135,15 @@ const SourceMrGapChart = ({ rows, showLegends, showAxisLabels, showTooltip }) =>
           {
             label: 'Source expected',
             data: rows.map((row) => Math.round(Number(row.sailedSourceExpectedGuests) || 0)),
-            backgroundColor: colors[0],
-            borderColor: colors[0],
+            backgroundColor: sourceColor,
+            borderColor: sourceColor,
             borderWidth: 1,
           },
           {
             label: 'Talia expected',
             data: rows.map((row) => Math.round(Number(row.sailedTaliaExpectedGuests) || 0)),
-            backgroundColor: colors[1],
-            borderColor: colors[1],
+            backgroundColor: taliaColor,
+            borderColor: taliaColor,
             borderWidth: 1,
           },
         ],
@@ -194,7 +195,9 @@ const SourceMrMonthChart = ({ rows, showLegends, showAxisLabels, showTooltip }) 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !rows.length) return undefined;
-    const colors = getSeriesColors();
+    const sourceColor = getMrRoleColor('source');
+    const taliaColor = getMrRoleColor('talia');
+    const namedColor = getMrRoleColor('named');
     const chart = new Chart(canvas, {
       type: 'bar',
       data: {
@@ -203,22 +206,22 @@ const SourceMrMonthChart = ({ rows, showLegends, showAxisLabels, showTooltip }) 
           {
             label: 'Source expected',
             data: rows.map((row) => Math.round(Number(row.sourceExpectedGuests) || 0)),
-            backgroundColor: colors[0],
-            borderColor: colors[0],
+            backgroundColor: sourceColor,
+            borderColor: sourceColor,
             borderWidth: 1,
           },
           {
             label: 'Talia expected',
             data: rows.map((row) => Math.round(Number(row.taliaExpectedGuests) || 0)),
-            backgroundColor: colors[1],
-            borderColor: colors[1],
+            backgroundColor: taliaColor,
+            borderColor: taliaColor,
             borderWidth: 1,
           },
           {
             label: 'Named',
             data: rows.map((row) => Math.round(Number(row.namedGuests) || 0)),
-            backgroundColor: colors[2],
-            borderColor: colors[2],
+            backgroundColor: namedColor,
+            borderColor: namedColor,
             borderWidth: 1,
           },
         ],

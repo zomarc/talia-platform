@@ -3,11 +3,10 @@
  * Drawn only when export runs. The on-screen chart stays on the theme.
  */
 
+import { getMrRolePrintColor } from './mrModels/display.js';
 import {
   PRINT_INK,
   PRINT_GRID,
-  PRINT_SOURCE,
-  PRINT_TALIA,
   renderPrintChart,
 } from './printChartCapture.js';
 
@@ -18,6 +17,8 @@ export function captureTaliaMrPrintChart({
   showAxisLabels = true,
 } = {}) {
   if (typeof document === 'undefined' || !steps.length) return null;
+  const sourceColor = getMrRolePrintColor('source');
+  const taliaColor = getMrRolePrintColor('talia');
   const labels = steps.map((item) => item.title);
   const rates = steps.map((item) => Math.round((Number(item.rate) || 0) * 1000) / 10);
   const sourcePct = sourceRate == null ? null : Math.round(Number(sourceRate) * 1000) / 10;
@@ -30,8 +31,8 @@ export function captureTaliaMrPrintChart({
           type: 'bar',
           label: 'Rate after this step',
           data: rates,
-          backgroundColor: PRINT_TALIA,
-          borderColor: PRINT_TALIA,
+          backgroundColor: taliaColor,
+          borderColor: taliaColor,
           borderWidth: 1,
           order: 2,
         },
@@ -39,8 +40,8 @@ export function captureTaliaMrPrintChart({
           type: 'line',
           label: 'Source rate',
           data: labels.map(() => sourcePct),
-          borderColor: PRINT_SOURCE,
-          backgroundColor: PRINT_SOURCE,
+          borderColor: sourceColor,
+          backgroundColor: sourceColor,
           pointRadius: 0,
           borderWidth: 2,
           borderDash: [6, 4],

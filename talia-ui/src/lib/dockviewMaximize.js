@@ -1,50 +1,52 @@
 /**
- * Framework full-width panel expand for Dockview.
+ * FRAMEWORK CONTRACT — Dockview full-width panel expand (sole owner).
  *
- * Expand: snapshot via toJSON(), then fromJSON(single-leaf layout) so sibling
- * branches are removed (setVisible/maximize leaves ghost columns when siblings
- * were already hidden).
- * Restore: fromJSON(snapshot) then host-sized layout().
+ * All tab ↑ / double-click / layout-cycle expand+restore goes through this
+ * module. Focus panels must not implement maximize, fromJSON expand, ghost
+ * column CSS, or blank-right fixes. See COMPONENT-STANDARDS.md § Layout:
+ * Dockview and `.cursor/rules/talia-dockview-fullwidth-expand.mdc`.
  *
- * Do NOT write inline .dv-view widths. After fromJSON, `.dv-dockview` is often
- * left at width 0 until layout(hostWidth, hostHeight) runs against
- * `.dashboard-content` — never pass the dock's own clientWidth.
+ * Expand: panel.api.maximize() only. Native maximize hides siblings via
+ * setChildVisible and remembers sizes for restore.
+ *
+ * Restore: exitMaximizedGroup() only. Dockview restores its size cache.
+ * Do NOT call api.layout() — that fights sash resize.
+ *
+ * Never: fromJSON/clear for expand; setVisible(false) before maximize; host
+ * layout() on sash drag; CSS that rewrites .dv-view left/width.
+ *
+ * Persist hygiene: exit maximize before toJSON; sanitizeDockviewLayoutJson
+ * prunes visible:false groups (closed = gone); heal closes any live ghosts.
+ *
+ * Public entry points: toggleDockviewPanelFullWidth, expandDockviewPanelFullWidth,
+ * restoreDockviewPanelLayout, ensureDockviewNotMaximizedForPersist,
+ * sanitizeDockviewLayoutJson, healDockviewVisibility, isDockviewPanelFullyExpanded,
+ * isDockviewFullWidthSessionActive.
  */
 
-let layoutSnapshot = null;
 let expandedPanelId = null;
 let fullWidthActive = false;
 let fullWidthGroupId = null;
 
+/** Sub-pixel / collapsed split slots that leave cream shell gutters. */
+export const DOCKVIEW_SUBPIXEL_SIZE_PX = 2;
+
 export const getDockviewMaximizeVisibilitySnapshot = () => (
-  layoutSnapshot ? { hasLayoutSnapshot: true, expandedPanelId, fullWidthGroupId } : null
+  fullWidthActive
+    ? { hasVisibilitySnapshot: false, expandedPanelId, fullWidthGroupId }
+    : null
 );
 
+/** True while a tab ↑ / double-click full-width expand is active (not native sash drag). */
+export const isDockviewFullWidthSessionActive = () => fullWidthActive;
+
 export const clearDockviewMaximizeVisibilitySnapshot = () => {
-  layoutSnapshot = null;
   expandedPanelId = null;
   fullWidthActive = false;
   fullWidthGroupId = null;
-  setShellFullWidthAttr(false);
 };
 
-/**
- * Pure plan helper (unit-tested): which groups to hide for a full-width expand.
- */
-export const buildFullWidthVisibilityPlan = (groups, targetGroupId) => {
-  const list = Array.isArray(groups) ? groups : [];
-  const snapshot = {};
-  const hideIds = [];
-  list.forEach((group) => {
-    const id = group?.id;
-    if (!id) return;
-    snapshot[id] = group?.isVisible !== false;
-    if (id !== targetGroupId) hideIds.push(id);
-  });
-  return { snapshot, hideIds };
-};
-
-/** Clone Dockview toJSON output for restore (unit-tested). */
+/** Clone Dockview toJSON output (unit-tested). */
 export const cloneDockviewLayoutSnapshot = (layout) => {
   if (!layout || typeof layout !== 'object') return null;
   try {
@@ -61,132 +63,243 @@ export const cloneDockviewLayoutSnapshot = (layout) => {
   }
 };
 
-const findLeafDataByGroupId = (node, groupId) => {
-  if (!node || !groupId) return null;
+const collectLeafPanelIds = (node, into = new Set()) => {
+  if (!node || typeof node !== 'object') return into;
   if (node.type === 'leaf') {
-    return node.data?.id === groupId ? node.data : null;
+    const views = Array.isArray(node.data?.views) ? node.data.views : [];
+    views.forEach((id) => {
+      if (id) into.add(id);
+    });
+    return into;
   }
-  const children = Array.isArray(node.data) ? node.data : [];
-  for (const child of children) {
-    const found = findLeafDataByGroupId(child, groupId);
-    if (found) return found;
+  if (node.type === 'branch' && Array.isArray(node.data)) {
+    node.data.forEach((child) => collectLeafPanelIds(child, into));
   }
-  return null;
+  return into;
+};
+
+const nodeSize = (node) => {
+  const n = Number(node?.size);
+  return Number.isFinite(n) ? n : 0;
 };
 
 /**
- * Build a single-leaf Dockview layout containing only the target group.
- * Unit-tested. Used so expand truly removes sibling branches (no ghost column).
+ * Closed means gone: drop `visible: false` leaves/branches from layout JSON,
+ * remove orphaned panel entries, and fold their size into remaining siblings.
+ * Also collapses sub-pixel leftovers that paint cream gutters.
+ * Pure — returns a cloned layout (or the input when invalid).
  */
-export const buildIsolatedDockviewLayout = (snapshot, {
-  groupId,
-  panelId,
-  width,
-  height,
-} = {}) => {
-  const snap = cloneDockviewLayoutSnapshot(snapshot);
-  if (!snap?.grid || !snap.panels || typeof snap.panels !== 'object') return null;
+export const sanitizeDockviewLayoutJson = (layout) => {
+  const snap = cloneDockviewLayoutSnapshot(layout);
+  if (!snap?.grid?.root) return layout && typeof layout === 'object' ? layout : null;
 
-  let leafData = findLeafDataByGroupId(snap.grid.root, groupId);
-  if (!leafData && panelId && snap.panels[panelId]) {
-    leafData = {
-      id: groupId || 'expanded',
-      views: [panelId],
-      activeView: panelId,
-    };
-  }
-  if (!leafData) return null;
-
-  const views = Array.isArray(leafData.views) ? leafData.views.filter(Boolean) : [];
-  if (panelId && !views.includes(panelId)) {
-    views.push(panelId);
-  }
-  if (views.length === 0) return null;
-
-  const panels = {};
-  views.forEach((id) => {
-    if (snap.panels[id]) panels[id] = snap.panels[id];
-  });
-  if (Object.keys(panels).length === 0) return null;
-
-  const activeView = panelId && panels[panelId]
-    ? panelId
-    : (leafData.activeView && panels[leafData.activeView] ? leafData.activeView : views[0]);
-
-  const gridWidth = Math.round(width || snap.grid.width || 0);
-  const gridHeight = Math.round(height || snap.grid.height || 0);
-
-  // Dockview fromJSON requires root.type === 'branch' (even for a single group).
-  const leafSize = gridWidth > 0 ? gridWidth : (gridHeight || snap.grid.width || 1);
-  return {
-    grid: {
-      root: {
-        type: 'branch',
-        data: [
-          {
-            type: 'leaf',
-            data: {
-              id: leafData.id || groupId || 'expanded',
-              views,
-              activeView,
-            },
-            size: leafSize,
-          },
-        ],
-        size: gridHeight > 0 ? gridHeight : (snap.grid.height || leafSize),
-      },
-      width: gridWidth > 0 ? gridWidth : (snap.grid.width || 0),
-      height: gridHeight > 0 ? gridHeight : (snap.grid.height || 0),
-      orientation: snap.grid.orientation || 'HORIZONTAL',
-    },
-    panels,
-    activeGroup: leafData.id || groupId || 'expanded',
+  const redistribute = (kids) => {
+    if (!Array.isArray(kids) || kids.length === 0) return kids;
+    const sizes = kids.map(nodeSize);
+    const ghostIndexes = [];
+    let ghostSum = 0;
+    sizes.forEach((size, i) => {
+      if (size < DOCKVIEW_SUBPIXEL_SIZE_PX) {
+        ghostIndexes.push(i);
+        ghostSum += size;
+      }
+    });
+    if (ghostIndexes.length === 0 || ghostIndexes.length === kids.length) return kids;
+    let largestIdx = -1;
+    let largestSize = -1;
+    sizes.forEach((size, i) => {
+      if (ghostIndexes.includes(i)) return;
+      if (size > largestSize) {
+        largestSize = size;
+        largestIdx = i;
+      }
+    });
+    if (largestIdx < 0) return kids;
+    ghostIndexes.forEach((i) => {
+      kids[i].size = 0;
+    });
+    kids[largestIdx].size = sizes[largestIdx] + ghostSum;
+    return kids;
   };
+
+  const pruneNode = (node) => {
+    if (!node || typeof node !== 'object') return null;
+    if (node.visible === false) return null;
+
+    if (node.type === 'leaf') {
+      const views = Array.isArray(node.data?.views) ? node.data.views.filter(Boolean) : [];
+      if (views.length === 0) return null;
+      node.data.views = views;
+      return node;
+    }
+
+    if (node.type !== 'branch' || !Array.isArray(node.data)) return null;
+
+    const kept = [];
+    let prunedSize = 0;
+    node.data.forEach((child) => {
+      const next = pruneNode(child);
+      if (next) {
+        kept.push(next);
+      } else {
+        prunedSize += nodeSize(child);
+      }
+    });
+
+    if (kept.length === 0) return null;
+
+    if (prunedSize > 0) {
+      let largestIdx = 0;
+      let largestSize = nodeSize(kept[0]);
+      kept.forEach((child, i) => {
+        const size = nodeSize(child);
+        if (size > largestSize) {
+          largestSize = size;
+          largestIdx = i;
+        }
+      });
+      kept[largestIdx].size = largestSize + prunedSize;
+    }
+
+    node.data = redistribute(kept);
+    return node;
+  };
+
+  const prunedRoot = pruneNode(snap.grid.root);
+  if (!prunedRoot) {
+    // Nothing left — keep original root shape rather than returning an empty dock.
+    return snap;
+  }
+  snap.grid.root = prunedRoot;
+
+  // Drop panel records that no longer appear in the grid.
+  if (snap.panels && typeof snap.panels === 'object') {
+    const liveIds = collectLeafPanelIds(snap.grid.root);
+    Object.keys(snap.panels).forEach((id) => {
+      if (!liveIds.has(id)) delete snap.panels[id];
+    });
+  }
+
+  if (snap.maximizedNode) {
+    delete snap.maximizedNode;
+  }
+  return snap;
 };
 
 /**
- * Resolve host box for Dockview.layout(width, height).
- * Prefer the dashboard content host — never trust `.dv-dockview` after fromJSON
- * (it is frequently left at 0×H until an explicit host-sized layout).
+ * Exit any active full-width / maximized session before persisting toJSON.
+ * @returns {boolean} true when a maximize session was cleared
  */
-export const resolveDockviewHostSize = (doc = typeof document !== 'undefined' ? document : null) => {
-  if (!doc?.querySelector) return null;
-  const host =
-    doc.querySelector('.dashboard-content')
-    || doc.querySelector('.dashboard-dockview')
-    || doc.querySelector('.dv-dockview')?.parentElement
-    || null;
-  if (!host) return null;
-  const width = Math.round(host.clientWidth || 0);
-  const height = Math.round(host.clientHeight || 0);
-  if (width <= 0 || height <= 0) return null;
-  return { width, height };
+export const ensureDockviewNotMaximizedForPersist = (dockviewApi, panelApi = null) => {
+  let cleared = false;
+  if (fullWidthActive || dockviewApi?.hasMaximizedGroup?.()) {
+    restoreDockviewPanelLayout(panelApi, dockviewApi);
+    cleared = true;
+  }
+  if (dockviewApi?.hasMaximizedGroup?.()) {
+    try {
+      dockviewApi.exitMaximizedGroup();
+      cleared = true;
+    } catch {
+      // ignore
+    }
+  }
+  return cleared;
 };
 
-/** Apply host-sized layout so fromJSON fills the dock. */
-export const relayoutDockviewFromHost = (dockviewApi, doc = typeof document !== 'undefined' ? document : null) => {
-  if (!dockviewApi || typeof dockviewApi.layout !== 'function') return false;
-  const size = resolveDockviewHostSize(doc);
-  if (!size) return false;
+/**
+ * After fromJSON / outside maximize: closed means gone.
+ * Close any still-invisible groups (maximize leftovers), then reclaim
+ * sub-pixel dead slots into a visible neighbor.
+ * @returns {{ closedGroups: number, resized: boolean }}
+ */
+export const healDockviewVisibility = (dockviewApi) => {
+  if (!dockviewApi) return { closedGroups: 0, resized: false };
+
+  if (dockviewApi.hasMaximizedGroup?.()) {
+    return { closedGroups: 0, resized: false };
+  }
+
+  let closedGroups = 0;
+  const groups = Array.isArray(dockviewApi.groups) ? [...dockviewApi.groups] : [];
+  groups.forEach((group) => {
+    if (!group?.api) return;
+    const visible = group.api.isVisible !== false && group.isVisible !== false;
+    if (visible) return;
+    const panels = Array.isArray(group.panels) ? [...group.panels] : [];
+    let closed = 0;
+    panels.forEach((panel) => {
+      try {
+        panel?.api?.close?.();
+        closed += 1;
+      } catch {
+        // ignore
+      }
+    });
+    if (closed > 0) closedGroups += 1;
+  });
+
+  let resized = false;
   try {
-    dockviewApi.layout(size.width, size.height);
-    return true;
+    const liveGroups = Array.isArray(dockviewApi.groups) ? dockviewApi.groups : [];
+    const layout = dockviewApi.toJSON?.();
+    const kids = layout?.grid?.root?.type === 'branch' && Array.isArray(layout.grid.root.data)
+      ? layout.grid.root.data
+      : [];
+    if (kids.length >= 2) {
+      const sizes = kids.map((child) => nodeSize(child));
+      const ghostIndexes = sizes
+        .map((size, i) => (size < DOCKVIEW_SUBPIXEL_SIZE_PX ? i : -1))
+        .filter((i) => i >= 0);
+      if (ghostIndexes.length > 0 && ghostIndexes.length < kids.length) {
+        let largestIdx = -1;
+        let largestSize = -1;
+        sizes.forEach((size, i) => {
+          if (ghostIndexes.includes(i)) return;
+          if (size > largestSize) {
+            largestSize = size;
+            largestIdx = i;
+          }
+        });
+        const leafId = kids[largestIdx]?.type === 'leaf'
+          ? kids[largestIdx]?.data?.id
+          : null;
+        const targetGroup = leafId
+          ? liveGroups.find((g) => g?.id === leafId && g?.api?.isVisible !== false)
+          : liveGroups.find((g) => g?.api?.isVisible !== false && Number(g?.api?.width) > DOCKVIEW_SUBPIXEL_SIZE_PX);
+        const ghostSum = ghostIndexes.reduce((sum, i) => sum + sizes[i], 0);
+        if (targetGroup?.api && typeof targetGroup.api.setSize === 'function' && ghostSum > 0) {
+          const orientation = layout.grid.orientation || 'HORIZONTAL';
+          const current = Number(targetGroup.api.width) || largestSize;
+          if (orientation === 'VERTICAL') {
+            const h = Number(targetGroup.api.height) || largestSize;
+            targetGroup.api.setSize({ height: h + ghostSum });
+          } else {
+            targetGroup.api.setSize({ width: current + ghostSum });
+          }
+          resized = true;
+        }
+      }
+    }
   } catch {
-    return false;
+    // best effort
   }
+
+  return { closedGroups, resized };
 };
 
-const setShellFullWidthAttr = (on) => {
-  if (typeof document === 'undefined') return;
-  const shell = document.querySelector('.dashboard-shell');
-  if (!shell) return;
-  if (on) {
-    shell.setAttribute('data-talia-panel-fullwidth', '1');
-    shell.classList.add('dashboard-shell--maximized');
-  } else {
-    shell.removeAttribute('data-talia-panel-fullwidth');
-    shell.classList.remove('dashboard-shell--maximized');
+/** Native maximize without remounting (panel.api or dockviewApi.maximizeGroup). */
+export const maximizeDockviewPanelNative = (panelApi, dockviewApi, panelId) => {
+  if (typeof panelApi?.maximize === 'function') {
+    panelApi.maximize();
+    return true;
   }
+  const panel = panelId ? dockviewApi?.getPanel?.(panelId) : null;
+  if (panel && typeof dockviewApi?.maximizeGroup === 'function') {
+    dockviewApi.maximizeGroup(panel);
+    return true;
+  }
+  return false;
 };
 
 export const isDockviewPanelFullyExpanded = (panelApi) => {
@@ -198,7 +311,7 @@ export const isDockviewPanelFullyExpanded = (panelApi) => {
 };
 
 /**
- * Expand the panel's group to the full dock width.
+ * Expand the panel's group to the full dock width without remounting panels.
  * @returns {boolean} true when expanded
  */
 export const expandDockviewPanelFullWidth = (panelApi, dockviewApi) => {
@@ -207,7 +320,9 @@ export const expandDockviewPanelFullWidth = (panelApi, dockviewApi) => {
 
   const targetGroupId = panelApi.group?.id || null;
   const panelId = panelApi.id || null;
+  if (!targetGroupId) return false;
 
+  // Clean slate if something else left Dockview in a maximized state.
   if (dockviewApi.hasMaximizedGroup?.()) {
     try {
       dockviewApi.exitMaximizedGroup?.();
@@ -216,99 +331,53 @@ export const expandDockviewPanelFullWidth = (panelApi, dockviewApi) => {
     }
   }
 
-  if (!layoutSnapshot && typeof dockviewApi.toJSON === 'function') {
-    layoutSnapshot = cloneDockviewLayoutSnapshot(dockviewApi.toJSON());
-  }
-  if (!layoutSnapshot) return false;
-
   expandedPanelId = panelId;
   fullWidthGroupId = targetGroupId;
 
-  const hostSize = resolveDockviewHostSize();
-  const isolated = buildIsolatedDockviewLayout(layoutSnapshot, {
-    groupId: targetGroupId,
-    panelId,
-    width: hostSize?.width,
-    height: hostSize?.height,
-  });
-
-  if (!isolated || typeof dockviewApi.fromJSON !== 'function') {
-    layoutSnapshot = null;
+  // Native maximize only — do NOT pre-hide siblings, rewrite CSS widths, or layout().
+  const maximized = maximizeDockviewPanelNative(panelApi, dockviewApi, panelId);
+  if (!maximized) {
     expandedPanelId = null;
     fullWidthGroupId = null;
     return false;
   }
-
-  try {
-    dockviewApi.fromJSON(isolated);
-  } catch (error) {
-    console.error('[dockviewMaximize] isolated fromJSON failed', error);
-    try {
-      dockviewApi.fromJSON(layoutSnapshot);
-    } catch {
-      // ignore
-    }
-    layoutSnapshot = null;
-    expandedPanelId = null;
-    fullWidthGroupId = null;
-    relayoutDockviewFromHost(dockviewApi);
-    return false;
-  }
-
-  relayoutDockviewFromHost(dockviewApi);
 
   if (panelId) {
     try {
       dockviewApi.getPanel?.(panelId)?.api?.setActive?.();
     } catch {
-      // panel may have been remounted under a new group instance
+      // ignore
     }
   }
 
   fullWidthActive = true;
-  setShellFullWidthAttr(true);
   return true;
 };
 
 /**
- * Restore prior Dockview layout from the expand snapshot.
+ * Restore prior group visibility / sizes via Dockview exitMaximized.
  * @returns {boolean} false when collapsed
  */
 export const restoreDockviewPanelLayout = (panelApi, dockviewApi) => {
-  const snap = layoutSnapshot;
   const panelId = expandedPanelId || panelApi?.id || null;
 
-  layoutSnapshot = null;
   expandedPanelId = null;
   fullWidthActive = false;
   fullWidthGroupId = null;
-  setShellFullWidthAttr(false);
 
   if (dockviewApi?.hasMaximizedGroup?.()) {
     try {
       dockviewApi.exitMaximizedGroup?.();
     } catch {
-      // fromJSON below is authoritative
+      // fall through
     }
-  }
-
-  if (snap && typeof dockviewApi?.fromJSON === 'function') {
+  } else if (typeof panelApi?.exitMaximized === 'function') {
     try {
-      dockviewApi.fromJSON(snap);
-    } catch (error) {
-      console.error('[dockviewMaximize] fromJSON restore failed', error);
-      (dockviewApi.groups || []).forEach((group) => {
-        group?.api?.setVisible?.(true);
-      });
+      panelApi.exitMaximized();
+    } catch {
+      // ignore
     }
-  } else {
-    (dockviewApi?.groups || []).forEach((group) => {
-      group?.api?.setVisible?.(true);
-    });
   }
-
-  // Critical: fromJSON leaves `.dv-dockview` at width 0 until host-sized layout runs.
-  relayoutDockviewFromHost(dockviewApi);
 
   if (panelId) {
     try {

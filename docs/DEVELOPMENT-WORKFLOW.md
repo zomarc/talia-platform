@@ -70,9 +70,9 @@ For server schema/resolver/sync development conventions, use:
 | Global criteria (date range e.g. `+60d`, duration, ship, composition, …) | **Per user** | `userProfileState.globalCriteria` (StatusBar save/load) |
 | Last focus id | **Per user** | `userProfileState.lastFocusId` |
 | Focus panel arrangement (Dockview layout) | **Per focus** (shared layout for that focus) | Focus row `layoutData.dockviewLayout` via explicit **Save Layout** |
-| Panel full-width expand (↑ / tab double-click) | **Session only** | In-memory Dockview snapshot; not written to profile |
+| Panel full-width expand (↑ / tab double-click) | **Session only** | Framework: `talia-ui/src/lib/dockviewMaximize.js` (+ tab/Dashboard/CSS); not written to profile |
 
-Role criteria remains a baseline; the user’s saved `globalCriteria` overlays it. Expand/restore must not persist into the user profile.
+Role criteria remains a baseline; the user’s saved `globalCriteria` overlays it. Expand/restore must not persist into the user profile (exit maximize before focus save; sanitize on load). Do not reimplement expand or Dockview geometry CSS in focus panels, and do not call `api.layout()` to paper over sash resize — see `COMPONENT-STANDARDS.md` § Layout: Dockview and `.cursor/rules/talia-dockview-fullwidth-expand.mdc`.
 
 ## Notes
 

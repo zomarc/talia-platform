@@ -244,6 +244,89 @@
   padding-left: calc(var(--theme-table-cell-padding-x) + 2px);
 }
 
+/* Frozen (pinned) columns use position:sticky.
+   Row stripe/selection fills are translucent (see ThemeContext), so scrolling
+   cell text shows through unless frozen cells composite onto an opaque base
+   and sit above siblings in the stacking order. */
+.tabulator .tabulator-header .tabulator-col.tabulator-frozen {
+  background: var(--theme-tabulator-header-bg) !important;
+  z-index: 21;
+}
+
+.tabulator .tabulator-row .tabulator-cell.tabulator-frozen,
+.tabulator .tabulator-tableholder .tabulator-table .tabulator-row .tabulator-cell.tabulator-frozen,
+.tabulator .tabulator-footer .tabulator-calcs-holder .tabulator-row.tabulator-calcs .tabulator-cell.tabulator-frozen {
+  background:
+    linear-gradient(0deg, var(--theme-table-row-odd), var(--theme-table-row-odd)),
+    var(--theme-bg-solid) !important;
+  z-index: 11;
+}
+
+.tabulator .tabulator-row.tabulator-row-even:not(.tabulator-group) .tabulator-cell.tabulator-frozen,
+.tabulator .tabulator-tableholder .tabulator-table .tabulator-row.tabulator-row-even:not(.tabulator-group) .tabulator-cell.tabulator-frozen {
+  background:
+    linear-gradient(0deg, var(--theme-table-row-even), var(--theme-table-row-even)),
+    var(--theme-bg-solid) !important;
+}
+
+.tabulator .tabulator-row.tabulator-row-odd:not(.tabulator-group) .tabulator-cell.tabulator-frozen,
+.tabulator .tabulator-tableholder .tabulator-table .tabulator-row.tabulator-row-odd:not(.tabulator-group) .tabulator-cell.tabulator-frozen {
+  background:
+    linear-gradient(0deg, var(--theme-table-row-odd), var(--theme-table-row-odd)),
+    var(--theme-bg-solid) !important;
+}
+
+.tabulator .tabulator-row:not(.tabulator-group):not(.tabulator-selected):not(.tabulator-row--reference):hover .tabulator-cell.tabulator-frozen,
+.tabulator .tabulator-tableholder .tabulator-table .tabulator-row:not(.tabulator-group):not(.tabulator-selected):not(.tabulator-row--reference):hover .tabulator-cell.tabulator-frozen {
+  background:
+    linear-gradient(0deg, var(--theme-table-row-hover), var(--theme-table-row-hover)),
+    var(--theme-bg-solid) !important;
+}
+
+.tabulator .tabulator-row.tabulator-selected:not(.tabulator-group) .tabulator-cell.tabulator-frozen,
+.tabulator .tabulator-tableholder .tabulator-table .tabulator-row.tabulator-selected:not(.tabulator-group) .tabulator-cell.tabulator-frozen,
+.tabulator .tabulator-row.tabulator-row--reference:not(.tabulator-group) .tabulator-cell.tabulator-frozen,
+.tabulator .tabulator-tableholder .tabulator-table .tabulator-row.tabulator-row--reference:not(.tabulator-group) .tabulator-cell.tabulator-frozen,
+.tabulator .tabulator-row.tabulator-row-even.tabulator-selected:not(.tabulator-group) .tabulator-cell.tabulator-frozen,
+.tabulator .tabulator-tableholder .tabulator-table .tabulator-row.tabulator-row-even.tabulator-selected:not(.tabulator-group) .tabulator-cell.tabulator-frozen,
+.tabulator .tabulator-row.tabulator-row-odd.tabulator-selected:not(.tabulator-group) .tabulator-cell.tabulator-frozen,
+.tabulator .tabulator-tableholder .tabulator-table .tabulator-row.tabulator-row-odd.tabulator-selected:not(.tabulator-group) .tabulator-cell.tabulator-frozen,
+.tabulator .tabulator-row.tabulator-row-even.tabulator-row--reference:not(.tabulator-group) .tabulator-cell.tabulator-frozen,
+.tabulator .tabulator-tableholder .tabulator-table .tabulator-row.tabulator-row-even.tabulator-row--reference:not(.tabulator-group) .tabulator-cell.tabulator-frozen,
+.tabulator .tabulator-row.tabulator-row-odd.tabulator-row--reference:not(.tabulator-group) .tabulator-cell.tabulator-frozen,
+.tabulator .tabulator-tableholder .tabulator-table .tabulator-row.tabulator-row-odd.tabulator-row--reference:not(.tabulator-group) .tabulator-cell.tabulator-frozen {
+  background:
+    linear-gradient(
+      0deg,
+      var(--theme-table-row-selected, var(--theme-accent-light)),
+      var(--theme-table-row-selected, var(--theme-accent-light))
+    ),
+    var(--theme-bg-solid) !important;
+}
+
+.tabulator .tabulator-row.tabulator-selected:not(.tabulator-group):hover .tabulator-cell.tabulator-frozen,
+.tabulator .tabulator-tableholder .tabulator-table .tabulator-row.tabulator-selected:not(.tabulator-group):hover .tabulator-cell.tabulator-frozen,
+.tabulator .tabulator-row.tabulator-row--reference:not(.tabulator-group):hover .tabulator-cell.tabulator-frozen,
+.tabulator .tabulator-tableholder .tabulator-table .tabulator-row.tabulator-row--reference:not(.tabulator-group):hover .tabulator-cell.tabulator-frozen {
+  background:
+    linear-gradient(
+      0deg,
+      var(--theme-table-row-selected-hover, var(--theme-table-row-selected, var(--theme-accent-light))),
+      var(--theme-table-row-selected-hover, var(--theme-table-row-selected, var(--theme-accent-light)))
+    ),
+    var(--theme-bg-solid) !important;
+}
+
+.tabulator .tabulator-footer .tabulator-calcs-holder .tabulator-row.tabulator-calcs .tabulator-cell.tabulator-frozen {
+  background:
+    linear-gradient(
+      0deg,
+      color-mix(in srgb, var(--theme-bg-elevated, #1a1f2e) 88%, var(--theme-accent, #5b9bd5) 12%),
+      color-mix(in srgb, var(--theme-bg-elevated, #1a1f2e) 88%, var(--theme-accent, #5b9bd5) 12%)
+    ),
+    var(--theme-bg-solid) !important;
+}
+
 /* ============================================================================
    Generic Group Row Styling (applies to ALL grouped Tabulator tables)
    Uses --theme-group-level-N-* CSS variables controlled by the appearance panel.
@@ -408,6 +491,42 @@
 
 .ms-explorer-panel .master-sailing-panel__actions {
   grid-column: auto;
+}
+
+.ms-explorer-link-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 0.55rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.ms-explorer-link-badge--unavailable {
+  color: #7a3410;
+  background: rgba(234, 140, 60, 0.22);
+  border: 1px solid rgba(234, 140, 60, 0.55);
+}
+
+.ms-explorer-link-badge--resolving {
+  color: var(--theme-text-secondary, #8b93a7);
+  background: rgba(140, 150, 170, 0.16);
+  border: 1px solid rgba(140, 150, 170, 0.35);
+}
+
+.ms-explorer-link-badge--linked {
+  color: #1f5b38;
+  background: rgba(56, 168, 110, 0.18);
+  border: 1px solid rgba(56, 168, 110, 0.45);
+}
+
+.ms-explorer-link-callout {
+  margin: 0;
+  flex-shrink: 0;
 }
 
 .ms-explorer-hover-loading {

@@ -10,8 +10,10 @@ import {
   buildSellingSegmentSummaries,
   buildGuestsBySailCode,
   masterRowMatchesReference,
+  masterRowMatchesShipDate,
   resolvePhysicalDay,
   resolveSelectionReferenceCode,
+  resolveSelectionReferenceCodeFromMasters,
 } from './masterSailingExplorerTransform.js';
 
 const occupancyFixture = [
@@ -243,4 +245,32 @@ test('masterRowMatchesReference matches master and reference sail codes', () => 
   assert.equal(masterRowMatchesReference(master, 'CJ07260718'), true);
   assert.equal(masterRowMatchesReference({ row_type: 'day', sail_code: 'CJ07260718' }, 'CJ07260718'), false);
   assert.equal(masterRowMatchesReference(master, 'OTHER'), false);
+});
+
+test('resolveSelectionReferenceCodeFromMasters falls back to ship + sail date', () => {
+  const masters = [
+    {
+      row_type: 'master',
+      sail_code: 'CD04270412',
+      reference_sail_code: 'CD04270412',
+      ship_code: 'CD',
+      sail_date_from: '2027-04-12',
+    },
+  ];
+  assert.equal(
+    resolveSelectionReferenceCodeFromMasters({
+      ship_code: 'CD',
+      sail_date_from: '2027-04-12',
+      row_data: { ship_code: 'CD', sail_date_from: '2027-04-12' },
+    }, masters),
+    'CD04270412'
+  );
+  assert.equal(
+    masterRowMatchesShipDate(masters[0], 'CD', '2027-04-12'),
+    true
+  );
+  assert.equal(
+    resolveSelectionReferenceCodeFromMasters({ ship_code: 'CD', sail_date_from: '2027-01-01' }, masters),
+    null
+  );
 });

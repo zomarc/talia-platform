@@ -70,6 +70,9 @@ const chartFigure = (charts, id) => {
  *   dateFrom?: string,
  *   dateTo?: string,
  *   criteriaSummary?: string,
+ *   leaderboard?: object[],
+ *   portfolioSegments?: object[],
+ *   accuracyLens?: string,
  * }} model
  */
 export function buildMrRetrospectExport(model = {}) {
@@ -114,6 +117,52 @@ export function buildMrRetrospectExport(model = {}) {
     })
     .join('');
 
+  const fmt = (value) => {
+    if (value == null || !Number.isFinite(Number(value))) return '—';
+    return Number(value).toFixed(1);
+  };
+
+  const leaderboardRows = (Array.isArray(model.leaderboard) ? model.leaderboard : []).map((row) => (
+    `<tr>
+      <td>${esc(row.modelId)}</td>
+      <td class="num">${fmt(row.farPathError120)}</td>
+      <td class="num">${fmt(row.farPathError180)}</td>
+      <td class="num">${fmt(row.pathError)}</td>
+      <td class="num">${row.earliestAccurateDtd == null ? '—' : esc(row.earliestAccurateDtd)}</td>
+      <td class="num">${fmt(row.gapAt180)}</td>
+      <td class="num">${fmt(row.gapAt120)}</td>
+      <td class="num">${fmt(row.gapAt90)}</td>
+    </tr>`
+  )).join('');
+
+  const portfolioModelIds = Array.isArray(model.compareModelIds) && model.compareModelIds.length
+    ? model.compareModelIds
+    : [...new Set((model.portfolioSegments || []).flatMap((seg) => (seg.models || []).map((m) => m.modelId)))];
+
+  const portfolioHeader = [
+    '<th>Segment</th>',
+    '<th class="num">n</th>',
+    ...portfolioModelIds.map((id) => `<th class="num">${esc(id)}</th>`),
+    '<th>Winner</th>',
+    '<th class="num">Win rate</th>',
+    '<th class="num">n≥120</th>',
+    '<th class="num">n≥180</th>',
+  ].join('');
+
+  const portfolioRows = (Array.isArray(model.portfolioSegments) ? model.portfolioSegments : []).map((seg) => {
+    const byId = Object.fromEntries((seg.models || []).map((m) => [m.modelId, m]));
+    const winner = seg.models?.[0];
+    return `<tr>
+      <td>${esc(seg.segmentValue)}</td>
+      <td class="num">${esc(seg.nGroups)}</td>
+      ${portfolioModelIds.map((id) => `<td class="num">${fmt(byId[id]?.meanRankMetric)}</td>`).join('')}
+      <td>${esc(seg.winnerModelId || '—')}</td>
+      <td class="num">${winner?.winRate == null ? '—' : `${Math.round(winner.winRate * 100)}%`}</td>
+      <td class="num">${esc(winner?.groupsWithFar120 ?? '—')}</td>
+      <td class="num">${esc(winner?.groupsWithFar180 ?? '—')}</td>
+    </tr>`;
+  }).join('');
+
   const snapshotBlock = step
     ? `<h2>Checkpoint · ${esc(selectedDtd)} DTD</h2>
   <dl class="snapshot">
@@ -136,11 +185,21 @@ export function buildMrRetrospectExport(model = {}) {
 <html lang="en"><head><meta charset="utf-8" /><title>MR Retrospect</title><style>${PRINT_CSS}</style></head>
 <body>
   <h1>MR Retrospect</h1>
-  <p class="lead">What Talia MR would have suggested at each days-before-departure step, versus the named outcome.</p>
-  <p class="meta">${esc(scopeLabel)} · Ship ${esc(ship)} · ${esc(dates)}</p>
+  <p class="lead">What Talia MR would have suggested at each days-before-departure step, versus the named outcome. Long-horizon accuracy first (D021).</p>
+  <p class="meta">${esc(scopeLabel)} · Ship ${esc(ship)} · ${esc(dates)} · Lens ${esc(model.accuracyLens || 'far120')}</p>
   ${model.criteriaSummary ? `<p class="meta">Header ${esc(model.criteriaSummary)}</p>` : ''}
   <p class="meta">Feed through ${esc(formatDayMonYear(path.feedThrough, path.feedThrough || '—'))}.</p>
   ${snapshotBlock}
+  ${leaderboardRows ? `<h2>Model accuracy (long-horizon)</h2>
+  <table>
+    <thead><tr><th>Model</th><th class="num">Far ≥120</th><th class="num">Far ≥180</th><th class="num">Full</th><th class="num">Earliest</th><th class="num">@180</th><th class="num">@120</th><th class="num">@90</th></tr></thead>
+    <tbody>${leaderboardRows}</tbody>
+  </table>` : ''}
+  ${portfolioRows ? `<h2>Portfolio by segment × model</h2>
+  <table>
+    <thead><tr>${portfolioHeader}</tr></thead>
+    <tbody>${portfolioRows}</tbody>
+  </table>` : ''}
   ${chartFigure(model.charts, 'dtd')}
   <h2>DTD path</h2>
   <table>

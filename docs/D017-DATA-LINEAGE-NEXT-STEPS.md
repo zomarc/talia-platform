@@ -31,6 +31,16 @@ Guiding constraint: the **upstream source model is messy and will change**. Enha
 
 ---
 
+## 2b. Delivered since this note (D018)
+
+**Need** is the client data-access recommendation (frequency, reason, modelling
+priority); **Have / Diff** remain internal remapping. See
+[D018-DATA-LINEAGE-NEED-VS-HAVE.md](./D018-DATA-LINEAGE-NEED-VS-HAVE.md).
+Use Orientation **Diff** for Celestyal source-quality workshops; keep the
+principles below (no fake FKs, no auto-edit of sync maps).
+
+---
+
 ## 3. Recommended next steps (priority)
 
 ### P1 — Diagram UX polish (small)

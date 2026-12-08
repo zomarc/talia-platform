@@ -24,12 +24,25 @@ export {
 
 export {
   DEFAULT_ACCURACY_TOLERANCE,
+  FAR_DTD_CHECKPOINTS,
+  NEAR_DTD_CHECKPOINTS,
+  ACCURACY_DTD_CHECKPOINTS,
+  ACCURACY_LENS,
   absGapAtDtd,
   signedBiasAtDtd,
   pathError,
+  farPathError,
+  nearPathError,
   earliestAccurateDtd,
+  gapAtExactDtd,
+  signedBiasAtExactDtd,
+  farCheckpointCoverage,
   summarizeModelAccuracy,
   buildAccuracyLeaderboard,
+  deriveAccuracySegmentAttrs,
+  buildGroupModelAccuracyRows,
+  aggregateAccuracyBySegment,
+  buildPortfolioLeaderboard,
 } from './accuracy.js';
 
 export {
@@ -80,6 +93,43 @@ export {
   scoreHoldWithPeers,
   buildModelPathPoints,
   compareModelsOnHolds,
+  compareModelsOnGroups,
   sweepMr02MinSample,
   sweepMr02Recency,
 } from './mr02Backtest.js';
+
+export {
+  OBSERVATION_DTD_OPTIONS,
+  DEFAULT_OBSERVATION_DTD,
+  DEFAULT_OUTLIER_IQR_FACTOR,
+  ACCURACY_OVER_TIME_MODEL_IDS,
+  holdAtObservationDtd,
+  buildAccuracyOverTimePoints,
+  filterAccuracyOverTimePoints,
+  markOutliersIqr,
+  cumulativeMeanSeries,
+  buildAccuracyOverTimeChartModel,
+  summarizeAccuracyOverTime,
+  listSr00Outliers,
+  POINT_RADIUS_MIN,
+  POINT_RADIUS_MAX,
+  POINT_RADIUS_REF_REQUESTED,
+  pointRadiusForRequested,
+  formatSizeBandLabel,
+} from './accuracyOverTime.js';
+
+export {
+  MR_MODEL_SERIES_INDEX,
+  MR_ROLE_SERIES_INDEX,
+  MR_MODEL_PRINT_COLORS,
+  MR_ROLE_PRINT_COLORS,
+  getMrModelColor,
+  getMrModelPrintColor,
+  getMrRoleColor,
+  getMrRolePrintColor,
+  getMrModelColors,
+  getMrRoleColors,
+  withMrColorAlpha,
+  mrModelDatasetStyle,
+  mrRoleDatasetStyle,
+} from './display.js';

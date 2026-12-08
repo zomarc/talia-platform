@@ -287,6 +287,7 @@ const GroupsExplorerPresenter = ({
   snapshot = {},
   selectedSailCode = null,
   selectedGroupKey = null,
+  selectedRow: selectedRowProp = null,
   onSelectGroup,
   panelInstanceId,
   panelComponentId,
@@ -324,11 +325,50 @@ const GroupsExplorerPresenter = ({
     [isCompact, showColumnFilters]
   );
 
-  const isFocusRow = (data) => (
-    selectedGroupKeyRef.current
-    && data?.group_key
-    && data.group_key === selectedGroupKeyRef.current
-  );
+  const isFocusRow = (data) => {
+    const key = selectedGroupKeyRef.current;
+    if (!key || !data) return false;
+    return data.group_key === key || String(data.group_id || '') === key;
+  };
+
+  const scrollSelectedIntoView = (table) => {
+    const key = selectedGroupKeyRef.current;
+    if (!table || !key) return false;
+    const rowsNow = typeof table.getRows === 'function' ? (table.getRows() || []) : [];
+    let match = rowsNow.find((row) => {
+      const data = row?.getData?.() || {};
+      return data.group_key === key || String(data.group_id || '') === key;
+    });
+    if (!match && typeof table.getData === 'function') {
+      const idx = (table.getData() || []).findIndex((row) => (
+        row?.group_key === key || String(row?.group_id || '') === key
+      ));
+      if (idx >= 0) {
+        try {
+          table.scrollToRow?.(idx, 'center', false);
+          refreshReferenceRowClasses(table, isFocusRow);
+          return true;
+        } catch {
+          /* fall through */
+        }
+      }
+    }
+    if (!match) return false;
+    const reveal = () => {
+      match.getElement?.()?.scrollIntoView?.({ block: 'center', inline: 'nearest' });
+    };
+    try {
+      if (typeof match.scrollTo === 'function') {
+        Promise.resolve(match.scrollTo('center', false)).then(reveal).catch(reveal);
+      } else {
+        reveal();
+      }
+    } catch {
+      reveal();
+    }
+    refreshReferenceRowClasses(table, isFocusRow);
+    return true;
+  };
 
   const unbindSelectionRef = useRef(() => {});
 
@@ -340,9 +380,25 @@ const GroupsExplorerPresenter = ({
       if (cancelled || !tableRef.current) return;
       if (instanceRef.current) {
         const table = instanceRef.current;
+        const key = selectedGroupKeyRef.current;
         const scroll = captureTableScroll(table);
         table.setColumns(columns);
-        afterTabulatorDataRefresh(table, table.replaceData(rows), scroll);
+        const refresh = table.replaceData(rows);
+        if (key) {
+          // Keep the linked/selected row visible — do not restore prior scroll.
+          const finish = () => {
+            if (cancelled) return;
+            refreshReferenceRowClasses(table, isFocusRow);
+            scrollSelectedIntoView(table);
+            if (typeof window !== 'undefined') {
+              window.requestAnimationFrame(() => scrollSelectedIntoView(table));
+              window.setTimeout(() => scrollSelectedIntoView(table), 80);
+            }
+          };
+          Promise.resolve(refresh).then(finish).catch(finish);
+        } else {
+          afterTabulatorDataRefresh(table, refresh, scroll);
+        }
         return;
       }
       instanceRef.current = new Tabulator(tableRef.current, getTabulatorOptions({
@@ -384,6 +440,10 @@ const GroupsExplorerPresenter = ({
       instanceRef.current.on('rowMouseLeave', () => {
         setHoverPreview(null);
       });
+      if (selectedGroupKeyRef.current) {
+        window.requestAnimationFrame(() => scrollSelectedIntoView(instanceRef.current));
+        window.setTimeout(() => scrollSelectedIntoView(instanceRef.current), 80);
+      }
     };
     init();
     return () => {
@@ -395,8 +455,21 @@ const GroupsExplorerPresenter = ({
     const table = instanceRef.current;
     const scroll = captureTableScroll(table);
     refreshReferenceRowClasses(table, isFocusRow);
-    // Details card height changes on select can reflow Tabulator — keep the viewport.
-    restoreTableScrollSoon(scroll);
+    if (!selectedGroupKey || !table) {
+      // Details card height changes on select can reflow Tabulator — keep the viewport.
+      restoreTableScrollSoon(scroll);
+      return undefined;
+    }
+    scrollSelectedIntoView(table);
+    const timers = [];
+    if (typeof window !== 'undefined') {
+      window.requestAnimationFrame(() => scrollSelectedIntoView(table));
+      timers.push(window.setTimeout(() => scrollSelectedIntoView(table), 80));
+      timers.push(window.setTimeout(() => scrollSelectedIntoView(table), 200));
+    }
+    return () => {
+      timers.forEach((id) => window.clearTimeout(id));
+    };
   }, [selectedGroupKey, rows]);
 
   useEffect(() => () => {
@@ -407,7 +480,12 @@ const GroupsExplorerPresenter = ({
     instanceRef.current = null;
   }, []);
 
-  const selectedRow = rows.find((row) => row.group_key === selectedGroupKey) || null;
+  // Prefer container-resolved row (includes linked stub when not in reservation extract).
+  const selectedRow = selectedRowProp
+    || rows.find((row) => (
+      row.group_key === selectedGroupKey || String(row.group_id) === selectedGroupKey
+    ))
+    || null;
 
   return (
     <div className={`focus-panel talia-report groups-explorer${isCompact ? ' groups-explorer--compact' : ''}${reportShellClassName ? ` ${reportShellClassName}` : ''}`}>

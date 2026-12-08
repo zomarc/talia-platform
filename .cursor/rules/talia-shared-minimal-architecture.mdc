@@ -26,6 +26,11 @@ alwaysApply: true
 - Pass `panelInstanceId` and `panelComponentId` into panel containers/hooks that fetch data.
 - Refresh/event responses must remain panel-scoped and generic.
 
+## Dockview Full-Width Expand
+
+- Panel ↑ expand / restore / blank-right-after-move is framework-only (`lib/dockviewMaximize.js` + tab/Dashboard/CSS).
+- Never `fromJSON` for expand, never per-panel ghost-column fixes. See `talia-dockview-fullwidth-expand` rule.
+
 ## Report Shell Vocabulary
 
 Focus-panel presenters must use standard shell classes so global visibility toggles work. See `talia-ui/src/components/COMPONENT-STANDARDS.md` § Report Shell Vocabulary.

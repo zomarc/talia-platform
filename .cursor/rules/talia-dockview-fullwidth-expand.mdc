@@ -1,0 +1,49 @@
+---
+description: Framework-only Dockview full-width expand — native maximize only, no geometry CSS
+globs: talia-ui/src/lib/dockviewMaximize.*
+alwaysApply: true
+---
+
+# Dockview Full-Width Expand (Framework Only)
+
+Panel ↑ expand / tab double-click / layout-cycle is **framework-owned**. Do not re-solve blank right gutters, maximize, or restore inside focus panels.
+
+## Canonical implementation
+
+| Concern | Own it here only |
+|---------|------------------|
+| Expand / restore / toggle | `talia-ui/src/lib/dockviewMaximize.js` |
+| Tab ↑ control + layout-cycle event | `talia-ui/src/components/dockview/TaliaDockviewTab.jsx` |
+| Layout sanitize / heal on load | `sanitizeDockviewLayoutJson` + `healDockviewVisibility` (wired from `Dashboard.jsx`) |
+| Unit tests | `talia-ui/src/lib/dockviewMaximize.test.mjs` |
+| Standards | `talia-ui/src/components/COMPONENT-STANDARDS.md` § Layout: Dockview |
+
+## Required behavior (do not regress)
+
+1. **Expand** = native `panel.api.maximize()` (or `maximizeGroup`) only. No path-mark CSS, no `data-talia-panel-fullwidth` width overrides.
+2. **Restore** = `exitMaximizedGroup()` only. Dockview restores cached sizes — never host `layout()`.
+3. **Sash / host resize** = Dockview only. Do not rewrite `.dv-view` left/width or call `api.layout()` for ordinary resize.
+4. **Persist** = exit maximize before `toJSON`; sanitize **prunes** `visible:false` groups (closed = gone) before `fromJSON`/save; heal closes live invisible leftovers. Session expand must never land in focus `layoutData`.
+5. Session-only — never persist expand into focus `layoutData` / user profile.
+
+## Never
+
+- Never call `dockviewApi.fromJSON` / `clear()` for expand or restore (remounts every panel; re-runs mount fetches).
+- Never `setVisible(false)` on siblings *before* maximize (corrupts Dockview’s size cache → messy restore).
+- Never call `api.layout()` to “fix” sash or expand gutters.
+- Never write per-panel expand/maximize/restore, inline `.dv-view` width hacks, or panel-local ghost-column CSS.
+- Never key Dockview geometry off React `dashboard-shell--maximized` or CSS `width`/`left` `!important` on `.dv-view`.
+
+## Entry points
+
+```js
+import {
+  toggleDockviewPanelFullWidth,
+  sanitizeDockviewLayoutJson,
+  healDockviewVisibility,
+  ensureDockviewNotMaximizedForPersist,
+} from '../lib/dockviewMaximize';
+// Tab / keyboard: toggleDockviewPanelFullWidth(panelApi, dockviewApi)
+// Focus load: sanitizeDockviewLayoutJson(layout) → fromJSON → healDockviewVisibility(api)
+// Focus save: ensureDockviewNotMaximizedForPersist(api) → toJSON
+```

@@ -38,7 +38,12 @@ import {
   resolveRegistryPanelTitle,
   syncOpenDockviewPanelTitles,
 } from "./lib/dockviewPanelTitles";
-import { toggleDockviewPanelFullWidth } from "./lib/dockviewMaximize";
+import {
+  ensureDockviewNotMaximizedForPersist,
+  healDockviewVisibility,
+  sanitizeDockviewLayoutJson,
+  toggleDockviewPanelFullWidth,
+} from "./lib/dockviewMaximize";
 // Tabulator - using npm package
 import Tabulator from "./lib/tabulatorConfig.js";
 // Chart.js - using npm package
@@ -1217,10 +1222,12 @@ function Dashboard({ user }) {
         // Clear existing panels first
         apiRef.current.clear();
         
-        // Validate layout data structure
-        const layoutData = applyRegistryTitlesToDockviewLayout(
-          focus.layoutData.dockviewLayout,
-          reportMetadataByPanelId
+        // Validate layout data structure; strip invisible / sub-pixel cream slots.
+        const layoutData = sanitizeDockviewLayoutJson(
+          applyRegistryTitlesToDockviewLayout(
+            focus.layoutData.dockviewLayout,
+            reportMetadataByPanelId
+          )
         );
         if (!layoutData || typeof layoutData !== 'object') {
           throw new Error('Invalid layout data structure');
@@ -1229,6 +1236,13 @@ function Dashboard({ user }) {
         // Load the saved Dockview layout directly
         apiRef.current.fromJSON(layoutData);
         syncOpenDockviewPanelTitles(apiRef.current, reportMetadataByPanelId);
+        if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+          window.requestAnimationFrame(() => {
+            healDockviewVisibility(apiRef.current);
+          });
+        } else {
+          healDockviewVisibility(apiRef.current);
+        }
         console.log('✅ Successfully loaded saved layout from database');
         return focus.id;
         
@@ -1328,11 +1342,15 @@ function Dashboard({ user }) {
     }
 
     try {
+      // Never persist a maximized / full-width session (corrupts sibling sizes).
+      ensureDockviewNotMaximizedForPersist(apiRef.current);
       // Align tab titles with registry before persisting (renames stick on next load).
       syncOpenDockviewPanelTitles(apiRef.current, reportMetadataByPanelId);
-      const currentLayout = applyRegistryTitlesToDockviewLayout(
-        apiRef.current.toJSON(),
-        reportMetadataByPanelId
+      const currentLayout = sanitizeDockviewLayoutJson(
+        applyRegistryTitlesToDockviewLayout(
+          apiRef.current.toJSON(),
+          reportMetadataByPanelId
+        )
       );
       console.log('Saving current layout to focus:', focusId, currentLayout);
 
@@ -1646,14 +1664,14 @@ function Dashboard({ user }) {
       });
     }
 
+    // Expand/restore is native maximize only — do not rematch CSS path marks or
+    // call api.layout() on sash / layout change (that leaves cream mid-gutters).
+
     // Ensure initial state is available for late listeners.
     emitActivePanelState();
 
     setIsGroupMaximized(typeof api.hasMaximizedGroup === 'function' ? api.hasMaximizedGroup() : false);
     window.dispatchEvent(new CustomEvent(DOCKVIEW_MAXIMIZE_STATE_EVENT));
-    
-    // Let Dockview handle all layout and rendering naturally
-    // No MutationObserver or DOM manipulation needed
   }, []);
 
   debugLog('App render called');
@@ -1663,7 +1681,7 @@ function Dashboard({ user }) {
       {/* Status Bar is now at top level (main.jsx) - not rendered here */}
       {/* DevRoleSelector is now in ModeSelector dropdown */}
       <div 
-      className={`dashboard-shell dockview-theme-${theme.name.toLowerCase().replace(' ', '-')} ${isGroupMaximized ? 'dashboard-shell--maximized' : ''}`} 
+      className={`dashboard-shell dockview-theme-${theme.name.toLowerCase().replace(' ', '-')}`} 
       ref={shellRef}
     >
       <div className={`dashboard-layout ${isSidebarOverlay ? 'dashboard-layout--sidebar-overlay' : ''}`}>

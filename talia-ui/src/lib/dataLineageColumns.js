@@ -1,5 +1,6 @@
 /**
  * Generic column ↔ table attribution for Data Lineage Details.
+ * Have attribution keeps **all** candidate tables/sources (no silent overwrite).
  */
 
 /** Normalize field/column names for fuzzy matching (camelCase ↔ snake_case). */
@@ -13,16 +14,24 @@ export function normalizeFieldKey(value) {
     .toLowerCase();
 }
 
+const candidateKey = (table, column, source) => (
+  `${String(table || '').toLowerCase()}|${normalizeFieldKey(column)}|${source || ''}`
+);
+
 /**
- * Build a lookup of normalized column → preferred Talia table.
+ * Build a lookup of normalized column → candidate list.
  * Prefer panel-declared fetch columns, then sync.config columns for the panel's tables.
+ * Unlike the legacy single-winner map, later tables append rather than overwrite.
+ *
+ * @returns {Map<string, Array<{ table: string, column: string, source: string }>>}
  */
-export function buildColumnTableIndex({
+export function buildColumnTableCandidates({
   panelTables = [],
   panelTableColumns = {},
   syncTableColumns = {},
 } = {}) {
-  const index = new Map(); // norm → { table, source }
+  /** @type {Map<string, Array<{ table: string, column: string, source: string }>>} */
+  const index = new Map();
 
   const add = (table, column, source) => {
     const tableName = String(table || '').trim().toLowerCase();
@@ -30,10 +39,18 @@ export function buildColumnTableIndex({
     if (!tableName || !col) return;
     const key = normalizeFieldKey(col);
     if (!key) return;
-    const existing = index.get(key);
-    // Prefer panel fetch columns over sync schema lists.
-    if (existing && existing.source === 'panel-fetch' && source !== 'panel-fetch') return;
-    index.set(key, { table: tableName, column: col, source });
+    const list = index.get(key) || [];
+    const id = candidateKey(tableName, col, source);
+    if (list.some((hit) => candidateKey(hit.table, hit.column, hit.source) === id)) return;
+    list.push({ table: tableName, column: col, source });
+    // Prefer panel-fetch ahead of sync-config for display order.
+    list.sort((a, b) => {
+      if (a.source === b.source) return a.table.localeCompare(b.table);
+      if (a.source === 'panel-fetch') return -1;
+      if (b.source === 'panel-fetch') return 1;
+      return String(a.source).localeCompare(String(b.source));
+    });
+    index.set(key, list);
   };
 
   (panelTables || []).forEach((table) => {
@@ -50,10 +67,24 @@ export function buildColumnTableIndex({
 }
 
 /**
+ * Legacy single-winner index (first preferred candidate).
+ * Prefer buildColumnTableCandidates for remapping / Have views.
+ */
+export function buildColumnTableIndex(args = {}) {
+  const candidates = buildColumnTableCandidates(args);
+  const index = new Map();
+  candidates.forEach((list, key) => {
+    if (list?.length) index.set(key, list[0]);
+  });
+  return index;
+}
+
+/**
  * Attribute UI fields / override columns into groups by Talia table.
+ * Columns may appear under multiple tables when candidates span sources.
  *
  * @returns {{
- *   groups: Array<{ table: string, synapseSource: string|null, columns: Array<{ name: string, label?: string, provenance: string }> }>,
+ *   groups: Array<{ table: string, synapseSource: string|null, columns: Array<{ name: string, label?: string, provenance: string, candidates?: object[] }> }>,
  *   unmapped: Array<{ name: string, label?: string, provenance: string }>
  * }}
  */
@@ -66,7 +97,7 @@ export function groupColumnsByTable({
   tableSourcesMap = {},
   fieldLabels = {},
 } = {}) {
-  const index = buildColumnTableIndex({ panelTables, panelTableColumns, syncTableColumns });
+  const index = buildColumnTableCandidates({ panelTables, panelTableColumns, syncTableColumns });
   const byTable = new Map();
   const unmapped = [];
 
@@ -93,15 +124,22 @@ export function groupColumnsByTable({
     seen.add(key);
 
     const label = fieldLabels?.[raw]?.long || fieldLabels?.[raw]?.short || null;
-    const hit = index.get(key);
-    if (hit) {
-      const group = ensureGroup(hit.table);
-      const synapse = group.synapseSource;
-      const provenance = provenanceHint
-        || (hit.source === 'panel-fetch'
-          ? `Fetched from ${hit.table}${synapse ? ` ← ${synapse}` : ''}`
-          : `Sync column on ${hit.table}${synapse ? ` ← ${synapse}` : ''}`);
-      group.columns.push({ name: raw, label, provenance });
+    const hits = index.get(key) || [];
+    if (hits.length) {
+      hits.forEach((hit) => {
+        const group = ensureGroup(hit.table);
+        const synapse = group.synapseSource;
+        const provenance = provenanceHint
+          || (hit.source === 'panel-fetch'
+            ? `Fetched from ${hit.table}${synapse ? ` ← ${synapse}` : ''}`
+            : `Sync column on ${hit.table}${synapse ? ` ← ${synapse}` : ''}`);
+        group.columns.push({
+          name: raw,
+          label,
+          provenance,
+          candidates: hits,
+        });
+      });
       return;
     }
 

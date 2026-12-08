@@ -3,7 +3,16 @@
  */
 
 import { scoreWithModel, MR00_ID, MR01_ID, MR02_ID, SR00_ID } from './registry.js';
-import { pathError, earliestAccurateDtd, summarizeModelAccuracy } from './accuracy.js';
+import {
+  ACCURACY_LENS,
+  aggregateAccuracyBySegment,
+  buildGroupModelAccuracyRows,
+  deriveAccuracySegmentAttrs,
+  earliestAccurateDtd,
+  farPathError,
+  pathError,
+  summarizeModelAccuracy,
+} from './accuracy.js';
 import { peerPriorForHold } from './mr02PeerPool.js';
 import { mergeMr02Params } from './mr02Params.js';
 
@@ -97,6 +106,8 @@ export function sweepMr02MinSample(holds, historicHolds, minSamples = [3, 4, 5])
     return {
       minSample,
       pathError: pathError(points),
+      farPathError120: farPathError(points, 120),
+      farPathError180: farPathError(points, 180),
       earliestAccurateDtd: earliestAccurateDtd(points),
       points,
     };
@@ -117,7 +128,60 @@ export function sweepMr02Recency(holds, historicHolds, weightSets = [
     return {
       recencyWeights: [...recencyWeights],
       pathError: pathError(points),
+      farPathError120: farPathError(points, 120),
+      farPathError180: farPathError(points, 180),
       earliestAccurateDtd: earliestAccurateDtd(points),
     };
   });
+}
+
+/**
+ * Batch-compare models across many sailed groups (portfolio backtest).
+ * Each entry supplies that group's DTD holds; historicHolds is the shared peer universe.
+ *
+ * @param {Array<{ groupId: string, holds: object[], segmentAttrs?: object }>} groups
+ * @param {object[]} [historicHolds]
+ * @param {{ modelIds?: string[], mr01Params?: object, mr02Params?: object, segmentKey?: string, lens?: string }} [options]
+ */
+export function compareModelsOnGroups(groups = [], historicHolds = [], options = {}) {
+  const mr02Params = mergeMr02Params(options.mr02Params || {});
+  const ids = options.modelIds || [MR00_ID, MR01_ID, MR02_ID, SR00_ID];
+  const lens = options.lens || ACCURACY_LENS.FAR_120;
+  const segmentKey = options.segmentKey || 'sizeBand';
+
+  const groupInputs = (groups || []).map((group) => {
+    const holds = group.holds || [];
+    const metaHold = holds[0] || {};
+    const models = {};
+    ids.forEach((modelId) => {
+      models[modelId] = buildModelPathPoints(
+        holds,
+        modelId,
+        modelId === MR02_ID ? mr02Params : (options.mr01Params || {}),
+        historicHolds
+      );
+    });
+    return {
+      groupId: group.groupId,
+      segmentAttrs: group.segmentAttrs || deriveAccuracySegmentAttrs({
+        requestedGuests: metaHold.requestedGuests ?? metaHold.requested,
+        sailDateFrom: metaHold.sailDate ?? metaHold.sail_date_from ?? metaHold.sailDateFrom,
+        shipCode: metaHold.shipCode ?? metaHold.ship_code,
+        status: metaHold.status,
+        product: metaHold.product,
+        market: metaHold.market,
+        groupType: metaHold.groupType ?? metaHold.group_type,
+      }),
+      models,
+    };
+  });
+
+  const rows = buildGroupModelAccuracyRows(groupInputs);
+  return {
+    rows,
+    segments: aggregateAccuracyBySegment(rows, { segmentKey, lens }),
+    lens,
+    segmentKey,
+    modelIds: ids,
+  };
 }

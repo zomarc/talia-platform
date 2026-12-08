@@ -10,7 +10,6 @@ import {
   applyAxisLabelVisibility,
   getChartColors,
   getChartOptions,
-  getSeriesColors,
 } from '../../../lib/chartConfig';
 import { formatDayMonYear } from '../../../lib/dateFormat';
 import { formatMrPctPrecise } from '../GroupsExplorer/groupsMaterialisation';
@@ -26,6 +25,10 @@ import {
   formatDtdAxisPhrase,
   resolveDtdAxisMode,
 } from '../../../lib/dtdHorizon';
+import {
+  getMrModelColor,
+  getMrRoleColor,
+} from '../../../lib/mrModels/index.js';
 import { payloadFromReport, registerPanelDataExport } from '../../../lib/panelDataExport';
 import ReportDataDetails from '../../shared/ReportDataDetails';
 import ReportProvenance from '../../shared/ReportProvenance';
@@ -59,7 +62,7 @@ const nearestStepIndex = (steps, dtd) => {
   return best;
 };
 
-const buildMarkerPlugin = (annotations, steps, colors) => ({
+const buildMarkerPlugin = (annotations, steps) => ({
   id: 'mrRetrospectMarkers',
   // afterDraw runs outside the dataset clip rect — vertical labels were being clipped.
   afterDraw(chart) {
@@ -67,6 +70,8 @@ const buildMarkerPlugin = (annotations, steps, colors) => ({
     const { ctx, chartArea, scales } = chart;
     const xScale = scales?.x;
     if (!ctx || !chartArea || !xScale) return;
+    const sourceColor = getMrRoleColor('source');
+    const namedColor = getMrRoleColor('named');
 
     annotations.forEach((mark, markIndex) => {
       const index = nearestStepIndex(steps, mark.dtd);
@@ -74,7 +79,7 @@ const buildMarkerPlugin = (annotations, steps, colors) => ({
       const x = xScale.getPixelForValue(index);
       if (!Number.isFinite(x) || x < chartArea.left - 2 || x > chartArea.right + 2) return;
       const isNamed = mark.kind === 'named';
-      const stroke = isNamed ? (colors[2] || colors[0]) : colors[0];
+      const stroke = isNamed ? namedColor : sourceColor;
       const label = mark.label || (isNamed ? 'Named' : 'Source');
 
       ctx.save();
@@ -107,6 +112,7 @@ const MARKER_HIT_PX = 10;
 const MODEL_LABELS = {
   MR00: 'MR00 expected',
   MR01: 'MR01 expected',
+  MR02: 'MR02 expected',
   SR00: 'SR00 expected',
 };
 
@@ -127,8 +133,8 @@ const DtdChart = ({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !steps.length) return undefined;
-    const colors = getSeriesColors();
     const ink = getChartColors();
+    const namedColor = getMrRoleColor('named');
     const dtds = steps.map((step) => step.dtd);
     const dtdAxis = buildDtdAxisScale(dtds);
     const base = getChartOptions.line({
@@ -166,17 +172,20 @@ const DtdChart = ({
       },
     });
     const ids = modelIds?.length ? modelIds : ['MR01'];
-    const modelDatasets = ids.map((modelId, index) => ({
-      label: MODEL_LABELS[modelId] || `${modelId} expected`,
-      data: steps.map((step) => (
-        step.byModel?.[modelId]?.expectedGuests
-        ?? (modelId === 'MR01' ? step.taliaExpectedGuests : null)
-      )),
-      borderColor: colors[index % colors.length] || colors[0],
-      backgroundColor: colors[index % colors.length] || colors[0],
-      tension: 0.15,
-      pointRadius: steps.map((step) => (step.dtd === selectedDtd ? 5 : 3)),
-    }));
+    const modelDatasets = ids.map((modelId) => {
+      const color = getMrModelColor(modelId);
+      return {
+        label: MODEL_LABELS[modelId] || `${modelId} expected`,
+        data: steps.map((step) => (
+          step.byModel?.[modelId]?.expectedGuests
+          ?? (modelId === 'MR01' ? step.taliaExpectedGuests : null)
+        )),
+        borderColor: color,
+        backgroundColor: color,
+        tension: 0.15,
+        pointRadius: steps.map((step) => (step.dtd === selectedDtd ? 5 : 3)),
+      };
+    });
     const chart = new Chart(canvas, {
       type: 'line',
       data: {
@@ -187,8 +196,8 @@ const DtdChart = ({
           {
             label: 'Named (outcome)',
             data: steps.map((step) => step.outcomeNamed),
-            borderColor: colors[ids.length % colors.length] || colors[0],
-            backgroundColor: colors[ids.length % colors.length] || colors[0],
+            borderColor: namedColor,
+            backgroundColor: namedColor,
             borderDash: [5, 4],
             tension: 0,
             pointRadius: 0,
@@ -196,7 +205,7 @@ const DtdChart = ({
         ],
       },
       options: applyAxisLabelVisibility(base, showAxisLabels),
-      plugins: [buildMarkerPlugin(annotations, steps, colors)],
+      plugins: [buildMarkerPlugin(annotations, steps)],
     });
     chartRef.current = chart;
 
@@ -285,10 +294,35 @@ const formatGap = (value) => {
   return Math.round(Number(value)).toLocaleString('en-GB');
 };
 
+const LENS_OPTIONS = [
+  { id: 'far120', label: 'Long ≥120' },
+  { id: 'far180', label: 'Long ≥180' },
+  { id: 'full', label: 'Full path' },
+  { id: 'near', label: 'Near <120' },
+];
+
+const SEGMENT_OPTIONS = [
+  { id: 'sizeBand', label: 'Size band' },
+  { id: 'bookSlice', label: 'Past / current' },
+  { id: 'sailYear', label: 'Sail year' },
+  { id: 'shipCode', label: 'Ship' },
+  { id: 'statusFamily', label: 'Status family' },
+];
+
+const formatMetric = (value) => {
+  if (value == null || !Number.isFinite(Number(value))) return '—';
+  return Number(value).toFixed(1);
+};
+
 const MrRetrospectPresenter = ({
   path,
   retrospect,
   leaderboard = [],
+  portfolioSegments = [],
+  accuracyLens = 'far120',
+  onAccuracyLens,
+  segmentKey = 'sizeBand',
+  onSegmentKey,
   compareModelIds = ['MR01'],
   activeModelId = 'MR01',
   annotations = [],
@@ -366,6 +400,10 @@ const MrRetrospectPresenter = ({
           dateFrom,
           dateTo,
           criteriaSummary,
+          leaderboard,
+          portfolioSegments,
+          accuracyLens,
+          compareModelIds,
         }),
         columns: MR_RETROSPECT_EXPORT_COLUMNS,
         rows: buildMrRetrospectExportRows(retrospect),
@@ -388,6 +426,10 @@ const MrRetrospectPresenter = ({
     dateFrom,
     dateTo,
     criteriaSummary,
+    leaderboard,
+    portfolioSegments,
+    accuracyLens,
+    compareModelIds,
   ]);
 
   const maxDtd = dtdOptions[0] ?? 0;
@@ -399,11 +441,39 @@ const MrRetrospectPresenter = ({
         <div className="talia-report__header-left">
           <h2 className="talia-report__title">MR Retrospect</h2>
           <p className="talia-report__subtitle">
-            Point-in-time model expectations versus the named outcome. Active model {activeModelId}
+            Point-in-time model expectations versus the named outcome — long-horizon accuracy first (D021).
+            Active model {activeModelId}
             {activeModelId === 'MR01' && mr01PresetId ? ` · ${mr01PresetId}` : ''}.
           </p>
         </div>
       </header>
+
+      <div className="talia-report__controls" aria-label="Accuracy lens">
+        <label className="mr-retrospect__lens">
+          <span>Accuracy lens</span>
+          <select
+            value={accuracyLens}
+            onChange={(e) => onAccuracyLens?.(e.target.value)}
+          >
+            {LENS_OPTIONS.map((opt) => (
+              <option key={opt.id} value={opt.id}>{opt.label}</option>
+            ))}
+          </select>
+        </label>
+        {scopeMode === 'sail' ? (
+          <label className="mr-retrospect__lens">
+            <span>Segment by</span>
+            <select
+              value={segmentKey}
+              onChange={(e) => onSegmentKey?.(e.target.value)}
+            >
+              {SEGMENT_OPTIONS.map((opt) => (
+                <option key={opt.id} value={opt.id}>{opt.label}</option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+      </div>
 
       {showFilters ? (
         <div className="talia-report-filters" aria-label="Ship, dates, group, and scope">
@@ -501,6 +571,26 @@ const MrRetrospectPresenter = ({
         />
       ) : null}
 
+      {showSnapshot && leaderboard.length ? (
+        <ReportSnapshot
+          title="Checkpoint accuracy"
+          ariaLabel="Checkpoint accuracy snapshot"
+          items={(() => {
+            const row = leaderboard.find((item) => item.modelId === activeModelId) || leaderboard[0];
+            if (!row) return [];
+            return [
+              { key: 'model', label: 'Accuracy model', value: row.modelId },
+              { key: 'far120', label: 'Far ≥120', value: formatMetric(row.farPathError120) },
+              { key: 'g180', label: 'Gap @180', value: formatGap(row.gapAt180) },
+              { key: 'g120', label: 'Gap @120', value: formatGap(row.gapAt120) },
+              { key: 'g90', label: 'Gap @90', value: formatGap(row.gapAt90) },
+              { key: 'g30', label: 'Gap @30', value: formatGap(row.gapAt30) },
+              { key: 'g0', label: 'Gap @0', value: formatGap(row.gapAt0) },
+            ];
+          })()}
+        />
+      ) : null}
+
       <div className="talia-report__controls mr-retrospect__stepper" aria-label="Time before departure">
         <button
           type="button"
@@ -574,8 +664,12 @@ const MrRetrospectPresenter = ({
                 <thead>
                   <tr>
                     <th>Model</th>
-                    <th>Path error</th>
-                    <th>Earliest accurate DTD</th>
+                    <th>Far ≥120</th>
+                    <th>Far ≥180</th>
+                    <th>Full path</th>
+                    <th>Earliest accurate</th>
+                    <th>Gap @180</th>
+                    <th>Gap @120</th>
                     <th>Gap @90</th>
                     <th>Gap @30</th>
                     <th>Gap @0</th>
@@ -585,8 +679,12 @@ const MrRetrospectPresenter = ({
                   {leaderboard.map((row) => (
                     <tr key={row.modelId} className={row.modelId === activeModelId ? 'is-active' : undefined}>
                       <td>{row.modelId}</td>
-                      <td>{row.pathError == null ? '—' : row.pathError.toFixed(1)}</td>
+                      <td>{formatMetric(row.farPathError120)}</td>
+                      <td>{formatMetric(row.farPathError180)}</td>
+                      <td>{formatMetric(row.pathError)}</td>
                       <td>{row.earliestAccurateDtd == null ? '—' : row.earliestAccurateDtd}</td>
+                      <td>{formatGap(row.gapAt180)}</td>
+                      <td>{formatGap(row.gapAt120)}</td>
                       <td>{formatGap(row.gapAt90)}</td>
                       <td>{formatGap(row.gapAt30)}</td>
                       <td>{formatGap(row.gapAt0)}</td>
@@ -594,6 +692,53 @@ const MrRetrospectPresenter = ({
                   ))}
                 </tbody>
               </table>
+              <p className="mr-retrospect__chart-caption">
+                Ranked by {LENS_OPTIONS.find((o) => o.id === accuracyLens)?.label || 'Long ≥120'}.
+                Far gaps are blank when the path has no observation that far out.
+              </p>
+            </div>
+          ) : null}
+          {scopeMode === 'sail' && portfolioSegments.length ? (
+            <div className="mr-retrospect__portfolio" aria-label="Segment accuracy portfolio">
+              <h3 className="mr-retrospect__portfolio-title">Portfolio by segment × model</h3>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Segment</th>
+                    <th>n</th>
+                    {compareModelIds.map((modelId) => (
+                      <th key={modelId}>{modelId}</th>
+                    ))}
+                    <th>Winner</th>
+                    <th>Win rate</th>
+                    <th>n≥120</th>
+                    <th>n≥180</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {portfolioSegments.map((seg) => {
+                    const byId = Object.fromEntries((seg.models || []).map((m) => [m.modelId, m]));
+                    const winner = seg.models?.[0];
+                    return (
+                      <tr key={`${seg.segmentKey}:${seg.segmentValue}`}>
+                        <td>{seg.segmentValue}</td>
+                        <td>{seg.nGroups}</td>
+                        {compareModelIds.map((modelId) => (
+                          <td key={modelId}>{formatMetric(byId[modelId]?.meanRankMetric)}</td>
+                        ))}
+                        <td>{seg.winnerModelId || '—'}</td>
+                        <td>{winner?.winRate == null ? '—' : `${Math.round(winner.winRate * 100)}%`}</td>
+                        <td>{winner?.groupsWithFar120 ?? '—'}</td>
+                        <td>{winner?.groupsWithFar180 ?? '—'}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              <p className="mr-retrospect__chart-caption">
+                Sail-window portfolio (up to 40 groups with day history). Cells are mean far-path error under the active lens.
+                Use Segment by → Past / current for closed-book vs current split.
+              </p>
             </div>
           ) : null}
           {annotations.length ? (

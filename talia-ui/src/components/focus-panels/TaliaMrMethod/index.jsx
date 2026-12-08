@@ -15,6 +15,7 @@ import {
   GROUP_SELECT_EVENT,
   SAIL_CLEAR_EVENT,
   SAIL_SELECT_EVENT,
+  shouldFollowGroupSelect,
 } from '../../../lib/eventBus';
 import {
   activeCase,
@@ -80,10 +81,15 @@ const TaliaMrMethodContainer = ({ panelInstanceId, panelComponentId }) => {
   ).trim();
 
   useEffect(() => {
-    const onGroupSelect = (event) => setPickedId(extractGroupIdFromEvent(event?.detail));
+    const onGroupSelect = (event) => {
+      if (!shouldFollowGroupSelect(event?.detail)) return;
+      setPickedId(extractGroupIdFromEvent(event?.detail));
+    };
     const onGroupClear = () => setPickedId(null);
     const existingGroup = typeof window !== 'undefined' ? window.lastGroupSelectEvent?.detail : null;
-    if (existingGroup) setPickedId(extractGroupIdFromEvent(existingGroup));
+    if (existingGroup && shouldFollowGroupSelect(existingGroup)) {
+      setPickedId(extractGroupIdFromEvent(existingGroup));
+    }
     window.addEventListener(GROUP_SELECT_EVENT, onGroupSelect);
     window.addEventListener(GROUP_CLEAR_EVENT, onGroupClear);
     window.addEventListener(SAIL_CLEAR_EVENT, onGroupClear);

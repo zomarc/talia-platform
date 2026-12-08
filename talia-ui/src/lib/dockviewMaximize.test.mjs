@@ -1,39 +1,42 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  buildFullWidthVisibilityPlan,
-  buildIsolatedDockviewLayout,
   cloneDockviewLayoutSnapshot,
-  relayoutDockviewFromHost,
-  resolveDockviewHostSize,
+  ensureDockviewNotMaximizedForPersist,
+  healDockviewVisibility,
+  maximizeDockviewPanelNative,
+  sanitizeDockviewLayoutJson,
 } from './dockviewMaximize.js';
 
-describe('buildFullWidthVisibilityPlan', () => {
-  it('snapshots visibility and lists every non-target group to hide', () => {
-    const plan = buildFullWidthVisibilityPlan(
-      [
-        { id: 'left', isVisible: true },
-        { id: 'center', isVisible: true },
-        { id: 'right', isVisible: false },
-      ],
-      'center'
+describe('maximizeDockviewPanelNative', () => {
+  it('prefers panelApi.maximize', () => {
+    const calls = [];
+    const ok = maximizeDockviewPanelNative(
+      { maximize: () => calls.push('api') },
+      { maximizeGroup: () => calls.push('group') },
+      'p1'
     );
-    assert.deepEqual(plan.snapshot, {
-      left: true,
-      center: true,
-      right: false,
-    });
-    assert.deepEqual(plan.hideIds, ['left', 'right']);
+    assert.equal(ok, true);
+    assert.deepEqual(calls, ['api']);
   });
 
-  it('treats missing isVisible as visible', () => {
-    const plan = buildFullWidthVisibilityPlan(
-      [{ id: 'a' }, { id: 'b' }],
-      'a'
+  it('falls back to dockviewApi.maximizeGroup(panel)', () => {
+    const calls = [];
+    const panel = { id: 'p1' };
+    const ok = maximizeDockviewPanelNative(
+      {},
+      {
+        getPanel: (id) => (id === 'p1' ? panel : null),
+        maximizeGroup: (p) => calls.push(p),
+      },
+      'p1'
     );
-    assert.equal(plan.snapshot.a, true);
-    assert.equal(plan.snapshot.b, true);
-    assert.deepEqual(plan.hideIds, ['b']);
+    assert.equal(ok, true);
+    assert.deepEqual(calls, [panel]);
+  });
+
+  it('returns false when maximize APIs are missing', () => {
+    assert.equal(maximizeDockviewPanelNative({}, {}, 'p1'), false);
   });
 });
 
@@ -57,110 +60,128 @@ describe('cloneDockviewLayoutSnapshot', () => {
   });
 });
 
-describe('buildIsolatedDockviewLayout', () => {
-  const snapshot = {
-    grid: {
-      orientation: 'HORIZONTAL',
-      width: 900,
-      height: 600,
-      root: {
-        type: 'branch',
-        data: [
-          {
-            type: 'leaf',
-            data: { id: 'left', views: ['a'], activeView: 'a' },
-            size: 200,
-          },
-          {
-            type: 'leaf',
-            data: { id: 'center', views: ['b', 'c'], activeView: 'c' },
-            size: 500,
-          },
-          {
-            type: 'branch',
-            size: 200,
-            data: [
-              {
-                type: 'leaf',
-                data: { id: 'right', views: ['d'], activeView: 'd' },
-                size: 200,
-              },
-            ],
-          },
-        ],
+describe('sanitizeDockviewLayoutJson', () => {
+  it('prunes invisible groups and orphaned panels (closed = gone)', () => {
+    const layout = {
+      grid: {
+        orientation: 'HORIZONTAL',
+        width: 1745,
+        height: 900,
+        root: {
+          type: 'branch',
+          size: 900,
+          data: [
+            { type: 'leaf', size: 443, data: { id: 'left', views: ['a'] } },
+            { type: 'leaf', size: 1302, data: { id: 'center', views: ['b'] } },
+            {
+              type: 'branch',
+              size: 0.453125,
+              visible: false,
+              data: [
+                { type: 'leaf', size: 480, visible: false, data: { id: 'right', views: ['c'] } },
+              ],
+            },
+          ],
+        },
       },
-    },
-    panels: {
-      a: { id: 'a', contentComponent: 'explorer', title: 'Explorer' },
-      b: { id: 'b', contentComponent: 'talia-mr', title: 'Talia MR' },
-      c: { id: 'c', contentComponent: 'mr02', title: 'MR02' },
-      d: { id: 'd', contentComponent: 'rates', title: 'Rates' },
-    },
-    activeGroup: 'center',
-  };
+      panels: { a: { id: 'a' }, b: { id: 'b' }, c: { id: 'c' } },
+      maximizedNode: { location: [1] },
+    };
 
-  it('keeps only the target group under a single-child branch root', () => {
-    const isolated = buildIsolatedDockviewLayout(snapshot, {
-      groupId: 'center',
-      panelId: 'c',
-      width: 960,
-      height: 800,
-    });
-    assert.equal(isolated.grid.root.type, 'branch');
-    assert.equal(isolated.grid.root.data.length, 1);
-    assert.equal(isolated.grid.root.data[0].type, 'leaf');
-    assert.equal(isolated.grid.root.data[0].data.id, 'center');
-    assert.deepEqual(isolated.grid.root.data[0].data.views, ['b', 'c']);
-    assert.equal(isolated.grid.root.data[0].data.activeView, 'c');
-    assert.deepEqual(Object.keys(isolated.panels).sort(), ['b', 'c']);
-    assert.equal(isolated.panels.a, undefined);
-    assert.equal(isolated.panels.d, undefined);
-    assert.equal(isolated.grid.width, 960);
-    assert.equal(isolated.grid.height, 800);
-    assert.equal(isolated.activeGroup, 'center');
+    const sanitized = sanitizeDockviewLayoutJson(layout);
+    assert.equal(sanitized.grid.root.data.length, 2);
+    assert.equal(sanitized.grid.root.data[0].data.id, 'left');
+    assert.equal(sanitized.grid.root.data[1].data.id, 'center');
+    assert.equal(sanitized.grid.root.data[1].size, 1302.453125);
+    assert.equal(sanitized.panels.c, undefined);
+    assert.ok(sanitized.panels.a);
+    assert.ok(sanitized.panels.b);
+    assert.equal(sanitized.maximizedNode, undefined);
+    // Original untouched
+    assert.equal(layout.grid.root.data.length, 3);
+    assert.ok(layout.panels.c);
   });
 
-  it('returns null when group and panel cannot be resolved', () => {
-    assert.equal(
-      buildIsolatedDockviewLayout(snapshot, { groupId: 'missing', panelId: 'nope' }),
-      null
-    );
+  it('returns null for invalid input', () => {
+    assert.equal(sanitizeDockviewLayoutJson(null), null);
+    assert.equal(sanitizeDockviewLayoutJson('x'), null);
   });
 });
 
-describe('resolveDockviewHostSize / relayoutDockviewFromHost', () => {
-  const makeDoc = ({ contentW = 960, contentH = 800, dockW = 0, dockH = 800 } = {}) => {
-    const content = { clientWidth: contentW, clientHeight: contentH };
-    const dock = { clientWidth: dockW, clientHeight: dockH, parentElement: content };
-    return {
-      querySelector: (sel) => {
-        if (sel === '.dashboard-content') return content;
-        if (sel === '.dashboard-dockview') return null;
-        if (sel === '.dv-dockview') return dock;
-        return null;
+describe('healDockviewVisibility', () => {
+  const makeGroup = (id, { visible = true, width = 100, panels = [] } = {}) => {
+    const calls = [];
+    const group = {
+      id,
+      isVisible: visible,
+      panels: panels.map((title) => ({
+        api: {
+          title,
+          close: () => {
+            calls.push(['close', title]);
+          },
+        },
+      })),
+      api: {
+        isVisible: visible,
+        width,
+        height: 100,
+        setSize: (size) => {
+          calls.push(['setSize', size]);
+        },
       },
+      calls,
     };
+    return group;
   };
 
-  it('prefers dashboard-content size over zero-width dock', () => {
-    assert.deepEqual(resolveDockviewHostSize(makeDoc()), { width: 960, height: 800 });
+  it('no-ops while a group is maximized', () => {
+    const result = healDockviewVisibility({
+      hasMaximizedGroup: () => true,
+      groups: [makeGroup('a', { visible: false, panels: ['Ghost'] })],
+    });
+    assert.deepEqual(result, { closedGroups: 0, resized: false });
   });
 
-  it('returns null when host has no size', () => {
-    assert.equal(resolveDockviewHostSize(makeDoc({ contentW: 0, contentH: 0 })), null);
-  });
+  it('closes invisible groups and reclaims sub-pixel slots', () => {
+    const left = makeGroup('left', { width: 443, panels: ['Explorer'] });
+    const center = makeGroup('center', { width: 1302, panels: ['Talia MR'] });
+    const right = makeGroup('right', { visible: false, width: 0.45, panels: ['Rates'] });
+    const api = {
+      hasMaximizedGroup: () => false,
+      groups: [left, center, right],
+      toJSON: () => ({
+        grid: {
+          orientation: 'HORIZONTAL',
+          root: {
+            type: 'branch',
+            data: [
+              { type: 'leaf', size: 443, data: { id: 'left' } },
+              { type: 'leaf', size: 1302, data: { id: 'center' } },
+              { type: 'leaf', size: 0.45, data: { id: 'right' } },
+            ],
+          },
+        },
+      }),
+    };
 
-  it('calls dockview.layout with host size', () => {
+    const result = healDockviewVisibility(api);
+    assert.equal(result.closedGroups, 1);
+    assert.equal(result.resized, true);
+    assert.deepEqual(right.calls[0], ['close', 'Rates']);
+    assert.deepEqual(center.calls[0], ['setSize', { width: 1302.45 }]);
+  });
+});
+
+describe('ensureDockviewNotMaximizedForPersist', () => {
+  it('exits maximized group before persist', () => {
     const calls = [];
-    const ok = relayoutDockviewFromHost(
-      { layout: (w, h) => calls.push([w, h]) },
-      makeDoc({ contentW: 1100, contentH: 700 })
-    );
-    assert.equal(ok, true);
-    assert.deepEqual(calls, [[1100, 700]]);
-  });
-
-  it('returns false when layout API missing', () => {
-    assert.equal(relayoutDockviewFromHost({}, makeDoc()), false);
+    const api = {
+      hasMaximizedGroup: () => calls.length === 0,
+      exitMaximizedGroup: () => calls.push('exit'),
+    };
+    const cleared = ensureDockviewNotMaximizedForPersist(api);
+    assert.equal(cleared, true);
+    assert.deepEqual(calls, ['exit']);
   });
 });

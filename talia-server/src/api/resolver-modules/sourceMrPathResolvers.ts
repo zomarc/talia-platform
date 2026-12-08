@@ -7,12 +7,22 @@ import { supabase } from '../../services/supabase.js';
 import { dateKey } from '../../services/sourceMrReview.js';
 import { buildSourceMrPath, buildSourceMrPathDays } from '../../services/sourceMrPath.js';
 
-const fetchHolds = async () => {
+const emptyToNull = (value?: string | null) => {
+  const trimmed = String(value || '').trim();
+  return trimmed || null;
+};
+
+const fetchHolds = async (shipCode?: string | null, dateFrom?: string | null, dateTo?: string | null) => {
   const pageSize = 2000;
   const rows: any[] = [];
+  const params = {
+    p_ship_code: emptyToNull(shipCode),
+    p_date_from: emptyToNull(dateFrom),
+    p_date_to: emptyToNull(dateTo),
+  };
   for (let from = 0; from < 20000; from += pageSize) {
     const { data, error } = await supabase
-      .rpc('sw_etl_mr_path_holds')
+      .rpc('sw_etl_mr_path_holds', params)
       .range(from, from + pageSize - 1);
     if (error) throw new Error(error.message);
     rows.push(...(data || []));
@@ -23,8 +33,11 @@ const fetchHolds = async () => {
 
 export const sourceMrPathQueryResolvers = {
   sourceMrPath: async (_parent: unknown, args: { shipCode?: string | null, dateFrom?: string | null, dateTo?: string | null } = {}) => {
+    const shipCode = emptyToNull(args?.shipCode);
+    const dateFrom = emptyToNull(args?.dateFrom);
+    const dateTo = emptyToNull(args?.dateTo);
     const [holds, feed] = await Promise.all([
-      fetchHolds(),
+      fetchHolds(shipCode, dateFrom, dateTo),
       supabase
         .from('sw_etl_group')
         .select('changed_date')
@@ -35,9 +48,9 @@ export const sourceMrPathQueryResolvers = {
     if (feed.error) throw new Error(feed.error.message);
     const path = buildSourceMrPath({
       holds,
-      shipCode: args?.shipCode || null,
-      dateFrom: args?.dateFrom || null,
-      dateTo: args?.dateTo || null,
+      shipCode,
+      dateFrom,
+      dateTo,
     });
     return {
       ...path,

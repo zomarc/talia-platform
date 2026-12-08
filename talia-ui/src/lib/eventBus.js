@@ -143,6 +143,15 @@ export const extractGroupIdFromEvent = (detail) => {
   return String(candidate).trim() || null;
 };
 
+/**
+ * Whether panel listeners should refresh/focus from this group.select.
+ * Default true. Emit with `link_panels: false` for local emphasis that still
+ * publishes the bus message (StatusBar / lastGroupSelectEvent) without waking
+ * Peer Match, Retrospect, Groups Explorer, etc. Explicit Link actions omit the
+ * flag or pass true.
+ */
+export const shouldFollowGroupSelect = (detail) => detail?.link_panels !== false;
+
 export const emitGroupSelect = (detail) => {
   try {
     const raw = detail && typeof detail === 'object' ? detail : { group_id: detail };
@@ -151,9 +160,11 @@ export const emitGroupSelect = (detail) => {
       console.warn('[eventBus] emitGroupSelect skipped — group_id required');
       return;
     }
+    const linkPanels = raw.link_panels !== false;
     const payload = {
       ...raw,
       group_id: groupId,
+      link_panels: linkPanels,
       timestamp: raw.timestamp || new Date().toISOString(),
       row_data: {
         ...(raw.row_data && typeof raw.row_data === 'object' ? raw.row_data : {}),

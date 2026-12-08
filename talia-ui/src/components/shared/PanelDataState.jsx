@@ -15,6 +15,7 @@ const PanelDataState = ({
   error = null,
   errorTitle = 'Failed to load data',
   empty = false,
+  emptyTitle = null,
   emptyMessage = 'No data available',
   onRetry = null,
   children
@@ -30,11 +31,12 @@ const PanelDataState = ({
 
   if (empty && !loading) {
     return (
-      <div className="focus-panel-empty">
-        <p>{emptyMessage}</p>
+      <div className="focus-panel-empty" role="status">
+        {emptyTitle ? <h3 className="focus-panel-empty__title">{emptyTitle}</h3> : null}
+        <p className="focus-panel-empty__detail">{emptyMessage}</p>
         {onRetry && (
           <div className="focus-panel-empty__action">
-            <button className="talia-btn talia-btn--primary" onClick={onRetry}>
+            <button type="button" className="talia-btn talia-btn--primary" onClick={onRetry}>
               Retry
             </button>
           </div>

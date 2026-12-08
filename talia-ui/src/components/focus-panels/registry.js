@@ -23,6 +23,7 @@ import SourceMrReviewContainer from './SourceMrReview';
 import TaliaMrMethodContainer from './TaliaMrMethod';
 import HistoricMrPathContainer from './HistoricMrPath';
 import MrRetrospectContainer from './MrRetrospect';
+import MrModelAccuracyContainer from './MrModelAccuracy';
 import Mr02PeerMatchContainer from './Mr02PeerMatch';
 import PromoExplorerContainer from './PromoExplorer';
 import SailingDemandCompositionContainer from './SailingDemandComposition';
@@ -172,10 +173,10 @@ export const componentRegistry = {
     title: 'Explorer',
     description: 'Master sailings with total booked/capacity and expandable day-by-day breakdown with sub-sailing highlights',
     props: {},
-    dataRequirements: 'Requires master_sail, inventory_item, sailing_hierarchy, densified ship_day_capacity (nameplate + offsale + sellable), and sail_booking_summary. reservation_current_state / agency / alloc deferred for distribution hover.',
+    dataRequirements: 'Requires master_sail, inventory_item, sailing_hierarchy, densified ship_day_capacity (nameplate + offsale + sellable), and sail_booking_summary. reservation_current_state / agency / alloc deferred for distribution hover. Follows sail.select and linked group.select (ship+date fallback when sail_code absent).',
     events: {
       emits: [SAIL_SELECT_EVENT, SAIL_CLEAR_EVENT],
-      respondsTo: []
+      respondsTo: [SAIL_SELECT_EVENT, SAIL_CLEAR_EVENT, GROUP_SELECT_EVENT, GROUP_CLEAR_EVENT],
     },
     supportsRefresh: true,
     supportsGroupActions: true,
@@ -623,10 +624,10 @@ export const componentRegistry = {
     description: 'Group Risk Management — commitment, impact, source vs Talia materialisation rate, agency context',
     props: {},
     tables: ['reservation', 'agency', 'inventory_item', 'sail_booking_summary'],
-    dataRequirements: 'Requires reservation, agency, inventory_item, sail_booking_summary. Responds to sail.select; emits sail.select and group.select on row click.',
+    dataRequirements: 'Requires reservation, agency, inventory_item, sail_booking_summary. Responds to sail.select and linked group.select (highlight); emits sail.select and group.select on row click.',
     events: {
       emits: [SAIL_SELECT_EVENT, GROUP_SELECT_EVENT],
-      respondsTo: [SAIL_SELECT_EVENT, SAIL_CLEAR_EVENT, GROUP_CLEAR_EVENT]
+      respondsTo: [SAIL_SELECT_EVENT, SAIL_CLEAR_EVENT, GROUP_SELECT_EVENT, GROUP_CLEAR_EVENT],
     },
     supportsRefresh: true,
     supportsDataExport: true,
@@ -799,6 +800,42 @@ export const componentRegistry = {
     },
     filePath: 'src/components/focus-panels/MrRetrospect/index.jsx'
   },
+  MrModelAccuracy: {
+    component: MrModelAccuracyContainer,
+    panelId: 'mr-model-accuracy',
+    category: 'Tables',
+    title: 'MR Model Accuracy',
+    description: 'Scatter and cumulative model error over sail time with size/type filters and SR00 outliers',
+    props: {},
+    tables: [
+      'master_sail',
+      'sw_etl_group',
+      'sw_etl_group_header',
+      'sw_etl_group_ship',
+    ],
+    dataRequirements: 'sourceMrPath / sourceMrPathDays; scores MR00–SR00 at a fixed observation DTD (default 180). Click emits group.select (link_panels:false). Linked group.select highlights the matching scatter point only (no refetch). Double-click / Link panels resolves sail_code → sail.select + group.select (link_panels:true) for Peer Match, Retrospect, MSE, Groups Explorer.',
+    events: {
+      emits: [GROUP_SELECT_EVENT, SAIL_SELECT_EVENT],
+      respondsTo: [SAIL_SELECT_EVENT, SAIL_CLEAR_EVENT, GROUP_SELECT_EVENT, GROUP_CLEAR_EVENT]
+    },
+    supportsRefresh: true,
+    supportsDataExport: false,
+    showInReports: true,
+    options: {
+      views: [
+        { ...VIEW_SNAPSHOT, default: true },
+        { ...VIEW_GRAPH, default: true },
+        { ...VIEW_DETAILS, default: true },
+        VIEW_FILTERS,
+        VIEW_TOOLTIP,
+        VIEW_LEGENDS,
+        VIEW_AXIS_LABELS,
+        VIEW_PROVENANCE,
+      ],
+      operations: [],
+    },
+    filePath: 'src/components/focus-panels/MrModelAccuracy/index.jsx'
+  },
   Mr02PeerMatch: {
     component: Mr02PeerMatchContainer,
     panelId: 'mr02-peer-match',
@@ -812,7 +849,7 @@ export const componentRegistry = {
       'sw_etl_group',
       'sw_etl_group_header',
     ],
-    dataRequirements: 'Live target from reservation + agency; peer universe from sourceMrPath / sourceMrPathDays (trailing 36 months). group.select / sail.select set the target.',
+    dataRequirements: 'Live target from reservation + agency; peer universe from sourceMrPath / sourceMrPathDays (trailing 36 months). Inbound linked group.select / sail.select set the target. Dropdown / peer-row picks emit group.select with link_panels:false (local target only).',
     events: {
       emits: [GROUP_SELECT_EVENT],
       respondsTo: [SAIL_SELECT_EVENT, SAIL_CLEAR_EVENT, GROUP_SELECT_EVENT, GROUP_CLEAR_EVENT]
@@ -1546,9 +1583,9 @@ export const componentRegistry = {
     panelId: 'data-lineage',
     category: 'Admin',
     title: 'Data Lineage',
-    description: 'Original source → Talia tables → components → fields, with usage, column provenance, and source-lineage diagram (D015).',
+    description: 'Synapse → Talia → components/fields, plus Need / Have / Diff remapping for Celestyal source quality (D015 / D018).',
     props: {},
-    dataRequirements: 'Requires etl_table_parameters and ui_activity_events; joins registry dataRequirements and Tabulator field usage. ADMIN/SUPER_USER only',
+    dataRequirements: 'Requires etl_table_parameters and ui_activity_events; joins registry, sync sources, Need catalog, and Tabulator field usage. ADMIN/SUPER_USER only',
     tables: ['etl_table_parameters', 'ui_activity_events'],
     events: { emits: [], respondsTo: [] },
     allowedRoles: ['ADMIN', 'SUPER_USER'],

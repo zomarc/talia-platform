@@ -39,6 +39,7 @@ import { useFocusManagement } from '../../hooks/useFocusManagement';
 import { resolveAppPublicUrl } from '../../lib/headerLogoAsset';
 import TaliaBrandMark from './TaliaBrandMark';
 import { GLOBAL_DATE_RANGE_OPTIONS, normalizeGlobalDateRangeKey, resolveGlobalDateRange } from '../../lib/globalDateRange';
+import { GLOBAL_DATE_RANGE_REQUEST_EVENT } from '../../hooks/useGlobalDateWindow';
 import { normalizeCommercialTargets } from '../../lib/commercialBookTargets';
 import {
   DEFAULT_DEMAND_UNIT,
@@ -1280,17 +1281,41 @@ const StatusBar = ({
     };
   }, []);
 
+  // Ship filter may be patched by panels (setGlobalShipCode); StatusBar adopts and re-publishes.
   useEffect(() => {
     const syncShipFromCriteria = (event) => {
-      const next = normalizeGlobalShipCode(
-        event?.detail?.shipCode
-          ?? event?.detail?.criteria?.shipCode
-          ?? window.__taliaGlobalCriteria?.shipCode
+      const raw = event?.detail;
+      const criteria = (
+        raw?.criteria && typeof raw.criteria === 'object'
+          ? raw.criteria
+          : (raw && typeof raw === 'object' && Object.prototype.hasOwnProperty.call(raw, 'shipCode')
+            ? raw
+            : (window.__taliaGlobalCriteria || {}))
       );
-      setShipCode((prev) => (prev === next ? prev : next));
+      const nextShip = normalizeGlobalShipCode(criteria?.shipCode);
+      setShipCode((prev) => (prev === nextShip ? prev : nextShip));
     };
     window.addEventListener(DASHBOARD_GLOBAL_CRITERIA_EVENT, syncShipFromCriteria);
     return () => window.removeEventListener(DASHBOARD_GLOBAL_CRITERIA_EVENT, syncShipFromCriteria);
+  }, []);
+
+  // Panels request DATE/MONTH changes; StatusBar is the sole criteria publisher.
+  useEffect(() => {
+    const onDateRangeRequest = (event) => {
+      const detail = event?.detail && typeof event.detail === 'object' ? event.detail : {};
+      if (Object.prototype.hasOwnProperty.call(detail, 'rangeKey')) {
+        const nextRange = normalizeGlobalDateRangeKey(detail.rangeKey);
+        if (GLOBAL_DATE_RANGE_OPTIONS.some((option) => option.key === nextRange)) {
+          setGlobalDateRange((prev) => (prev === nextRange ? prev : nextRange));
+        }
+      }
+      if (Object.prototype.hasOwnProperty.call(detail, 'departureMonth')) {
+        const nextMonth = normalizeGlobalDepartureMonth(detail.departureMonth);
+        setDepartureMonth((prev) => (prev === nextMonth ? prev : nextMonth));
+      }
+    };
+    window.addEventListener(GLOBAL_DATE_RANGE_REQUEST_EVENT, onDateRangeRequest);
+    return () => window.removeEventListener(GLOBAL_DATE_RANGE_REQUEST_EVENT, onDateRangeRequest);
   }, []);
 
   useEffect(() => {

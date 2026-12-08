@@ -40,6 +40,18 @@ export function buildDataLineageExportRows({ detail, listRows = [], orientation 
       });
       return;
     }
+    if (orientation === 'need' || orientation === 'have' || orientation === 'diff') {
+      rows.push({
+        section: orientation === 'diff' ? 'Diff' : orientation === 'need' ? 'Need' : 'Have',
+        item: row.conceptId || row.field || row.title || '',
+        synapse: row.preferredSourcesLabel || row.currentSourcesLabel || row.sourceLabel || '',
+        talia: row.tableNames || '',
+        field: row.matchedFieldsLabel || row.field || '',
+        provenance: row.action || row.statusLabel || row.provenance || '',
+        lastOpen: formatWhen(row.lastAt),
+      });
+      return;
+    }
     if (orientation === 'fields') {
       rows.push({
         section: 'Catalog',

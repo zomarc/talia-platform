@@ -57,7 +57,14 @@ export const buildMasterSailingRows = (
   reservationRows = [],
   options = {}
 ) => {
-  const { showSegments = false } = options;
+  const { showSegments = false, forceIncludeSailCodes = null } = options;
+  const forceInclude = forceIncludeSailCodes instanceof Set
+    ? forceIncludeSailCodes
+    : new Set(
+      (Array.isArray(forceIncludeSailCodes) ? forceIncludeSailCodes : [])
+        .map((code) => String(code || '').trim())
+        .filter(Boolean)
+    );
   const sails = asArray(masterSailRows);
   const reservations = asArray(reservationRows);
   const { bySailCode, segmentCountByMaster } = buildInventoryContext(inventoryItems);
@@ -77,7 +84,7 @@ export const buildMasterSailingRows = (
     const guests = Number.parseFloat(row?.guest_count);
     if (!Number.isFinite(guests)) return acc;
     const inventory = bySailCode.get(sailCode);
-    if (inventory && inventory.isOperational === false) return acc;
+    if (inventory && inventory.isOperational === false && !forceInclude.has(sailCode)) return acc;
     const referenceSailCode = inventory?.referenceSailCode || sailCode;
     acc.set(referenceSailCode, (acc.get(referenceSailCode) || 0) + guests);
     return acc;
@@ -87,17 +94,22 @@ export const buildMasterSailingRows = (
     .filter((row) => row?.sail_code && isValidDateValue(row?.sail_date_from) && (row?.ship_name || row?.ship_code))
     .filter((row) => {
       const sailCode = String(row.sail_code);
+      if (forceInclude.has(sailCode)) return true;
       const inventory = bySailCode.get(sailCode);
       if (inventory && inventory.isOperational === false) return false;
       if (showSegments) return true;
-      if (Number(row?.is_main) === 1) return true;
+      if (Number(row?.is_main) === 1 || row?.is_main === true) return true;
       return inventory?.sailingRole === 'master';
     })
     .map((row) => {
       const sailCode = String(row.sail_code);
       const inventory = bySailCode.get(sailCode);
+      const forced = forceInclude.has(sailCode);
       const referenceSailCode = inventory?.referenceSailCode || sailCode;
-      const isMasterRow = Number(row?.is_main) === 1 || inventory?.sailingRole === 'master';
+      const isMasterRow = forced
+        || Number(row?.is_main) === 1
+        || row?.is_main === true
+        || inventory?.sailingRole === 'master';
       const monthKey = toMonthKey(row.sail_date_from);
       const portFrom = String(row.port_from || '').trim();
       const portTo = String(row.port_to || '').trim();
@@ -111,10 +123,14 @@ export const buildMasterSailingRows = (
           ? (guestsByReference.get(referenceSailCode) || 0)
           : (guestsBySailCode.get(sailCode) || 0),
         reference_sail_code: referenceSailCode,
-        sailing_role: inventory?.sailingRole || (Number(row?.is_main) === 1 ? 'master' : 'segment'),
-        is_operational: inventory?.isOperational ?? true,
+        sailing_role: forced
+          ? 'master'
+          : (inventory?.sailingRole || (Number(row?.is_main) === 1 || row?.is_main === true ? 'master' : 'segment')),
+        is_operational: forced ? true : (inventory?.isOperational ?? true),
         segment_count: segmentCount,
-        reference_source: inventory ? 'inventory_item' : 'derived_from_sail_code',
+        reference_source: forced
+          ? 'linked_pin'
+          : (inventory ? 'inventory_item' : 'derived_from_sail_code'),
         departure_month_key: monthKey,
         departure_month_label: toMonthLabel(monthKey),
         ship_group_label: row.ship_name || row.ship_code || 'Unknown ship',

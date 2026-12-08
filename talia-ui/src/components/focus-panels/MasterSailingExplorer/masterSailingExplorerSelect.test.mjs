@@ -15,6 +15,7 @@ const master = {
   ship_code: 'CD',
   ship_name: 'Celestyal Discovery',
   sail_date_from: '2026-11-16',
+  sail_date_to: '2026-11-23',
   segment_codes: ['CD04261116'],
   sailing_role: 'master',
 };
@@ -40,10 +41,13 @@ test('buildMseSailSelectDetail keeps a slim canonical payload', () => {
   });
   assert.equal(detail.sail_code, 'CD04261116');
   assert.equal(detail.selection_origin, 'master-sailing-explorer');
+  assert.equal(detail.sail_date_from, '2026-11-16');
+  assert.equal(detail.sail_date_to, '2026-11-23');
   assert.deepEqual(Object.keys(detail.row_data).sort(), [
     'reference_sail_code',
     'sail_code',
     'sail_date_from',
+    'sail_date_to',
     'sailing_role',
     'segment_codes',
     'ship_code',

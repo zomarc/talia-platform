@@ -1,12 +1,23 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { initTabulator, getTabulatorOptions, captureTableScroll, restoreTableScrollSoon } from '../../../lib/tabulatorConfig';
 import { REPORT_ACTIVE_PANEL_EVENT } from '../../dockview/eventConstants';
-import { emitSailSelect, SAIL_CLEAR_EVENT, SAIL_SELECT_EVENT } from '../../../lib/eventBus';
+import {
+  emitSailSelect,
+  GROUP_CLEAR_EVENT,
+  GROUP_SELECT_EVENT,
+  SAIL_CLEAR_EVENT,
+  SAIL_SELECT_EVENT,
+  shouldFollowGroupSelect,
+} from '../../../lib/eventBus';
 import { chainRowFormatters, createReferenceRowFormatter, forEachTableRow, paintSingleReferenceRow, REFERENCE_ROW_CLASS } from '../../../lib/tabulatorReferenceSelection';
-import { formatMonYear } from '../../../lib/dateFormat';
+import { formatDayMonYy, formatMonYear } from '../../../lib/dateFormat';
 import { clipAnchorRectToViewport } from '../../../lib/clipAnchorRect';
 import { ALL_DEPARTURE_MONTH_KEY } from '../../../lib/globalDepartureMonth';
 import { useGlobalDepartureMonth } from '../../../hooks/useGlobalDepartureMonth';
+import {
+  DASHBOARD_GLOBAL_CRITERIA_EVENT,
+  ensureGlobalDateWindowIncludes,
+} from '../../../hooks/useGlobalDateWindow';
 import { useGlobalDemandUnit } from '../../../hooks/useGlobalDemandUnit';
 import { useReportShellOptions } from '../../../hooks/useReportShellOptions';
 import {
@@ -21,8 +32,12 @@ import {
 } from '../../../lib/panelDataExport';
 import {
   buildExplorerDisplayRows,
+  extractSelectionSailDate,
+  extractSelectionShipCode,
   masterRowMatchesReference,
+  masterRowMatchesShipDate,
   resolveSelectionReferenceCode,
+  resolveSelectionReferenceCodeFromMasters,
 } from './masterSailingExplorerTransform';
 import {
   MSE_COMPACT_BREAKPOINT,
@@ -95,6 +110,8 @@ const MasterSailingExplorerPresenter = ({
   showCommercialTargets = false,
   panelInstanceId,
   panelComponentId,
+  linkFollow = { state: 'idle' },
+  focusReferenceCode = null,
 }) => {
   const panelRef = useRef(null);
   const tableRef = useRef(null);
@@ -117,6 +134,10 @@ const MasterSailingExplorerPresenter = ({
   const selectedReferenceRef = useRef(
     resolveSelectionReferenceCode(typeof window !== 'undefined' ? window.lastSailSelectEvent?.detail : null)
   );
+  /** External link detail waiting for masters/table after a DATE widen. */
+  const pendingExternalDetailRef = useRef(null);
+  const mastersRef = useRef(masters);
+  const didHydrateSelectionRef = useRef(false);
   const lastVisibleScrollRef = useRef({ top: 0, left: 0 });
   const rememberVisibleScrollRef = useRef(null);
   const restoreViewportAfterShowRef = useRef(null);
@@ -188,6 +209,9 @@ const MasterSailingExplorerPresenter = ({
   useEffect(() => {
     onDistributionIntentRef.current = onDistributionIntent;
   }, [onDistributionIntent]);
+  useEffect(() => {
+    mastersRef.current = masters;
+  }, [masters]);
   const [filters, setFilters] = useState({
     sail_code: '',
     sail_date_from: '',
@@ -405,6 +429,7 @@ const MasterSailingExplorerPresenter = ({
       applyReferenceHighlight();
       return false;
     }
+    // Nested month/ship groups must be open before the row can scroll into view.
     openGroupsForReference(table, referenceCode);
     let match = null;
     forEachTableRow(table, (row) => {
@@ -414,13 +439,21 @@ const MasterSailingExplorerPresenter = ({
     applyReferenceHighlight();
     if (!match) return false;
     const scrollRow = () => {
-      if (typeof match.scrollTo === 'function') {
-        Promise.resolve(match.scrollTo('center', false)).catch(() => {
-          match.getElement?.()?.scrollIntoView?.({ block: 'center', inline: 'nearest' });
-        });
-        return;
+      const revealDom = () => {
+        match.getElement?.()?.scrollIntoView?.({ block: 'center', inline: 'nearest' });
+      };
+      try {
+        if (typeof table.scrollToRow === 'function') {
+          Promise.resolve(table.scrollToRow(match, 'center', false)).then(revealDom).catch(revealDom);
+        } else if (typeof match.scrollTo === 'function') {
+          Promise.resolve(match.scrollTo('center', false)).then(revealDom).catch(revealDom);
+        } else {
+          revealDom();
+        }
+      } catch {
+        revealDom();
       }
-      match.getElement?.()?.scrollIntoView?.({ block: 'center', inline: 'nearest' });
+      rememberVisibleScrollRef.current?.();
     };
     scrollRow();
     if (typeof window !== 'undefined') {
@@ -431,6 +464,17 @@ const MasterSailingExplorerPresenter = ({
     }
     return true;
   }, [applyReferenceHighlight, openGroupsForReference]);
+
+  /** External link/select — open groups and keep retrying until the row is on screen. */
+  const revealSelectedMasterSoon = useCallback(() => {
+    if (revealSelectedMaster()) return;
+    if (typeof window === 'undefined') return;
+    const timers = [50, 120, 250].map((ms) => window.setTimeout(() => {
+      revealSelectedMaster();
+    }, ms));
+    // Stash for cleanup only when called from effects; fire-and-forget from event handlers is fine.
+    void timers;
+  }, [revealSelectedMaster]);
 
   const restoreViewportAfterShow = useCallback(() => {
     const apply = () => {
@@ -455,9 +499,8 @@ const MasterSailingExplorerPresenter = ({
 
   const afterTableDataRefresh = useCallback((refreshPromise) => {
     const apply = () => {
-      if (revealSelectedMaster()) return;
       if (selectedReferenceRef.current) {
-        window.setTimeout(() => revealSelectedMaster(), 50);
+        revealSelectedMasterSoon();
         return;
       }
       if (viewMode === 'nested') {
@@ -469,47 +512,176 @@ const MasterSailingExplorerPresenter = ({
       return;
     }
     window.requestAnimationFrame(apply);
-  }, [revealSelectedMaster, viewMode]);
+  }, [revealSelectedMasterSoon, viewMode]);
   afterTableDataRefreshRef.current = afterTableDataRefresh;
   applyGroupDepthRef.current = applyGroupDepth;
   collapseAllGroupsRef.current = collapseAllGroups;
   openAllGroupsRef.current = openAllGroups;
   openFirstMonthOnlyRef.current = openFirstMonthOnly;
 
+  const resolveIncomingReference = useCallback((detail) => {
+    // Prefer masters / table match (ship+date) over inbound sail_code — Accuracy
+    // links often carry Synapse/G-codes that are not master_sail codes.
+    const fromMasters = resolveSelectionReferenceCodeFromMasters(detail, mastersRef.current);
+    if (fromMasters) return fromMasters;
+
+    const ship = extractSelectionShipCode(detail);
+    const sailDate = extractSelectionSailDate(detail);
+    if (ship && sailDate && instanceRef.current) {
+      let found = null;
+      forEachTableRow(instanceRef.current, (row) => {
+        if (found) return;
+        const data = row.getData?.();
+        if (masterRowMatchesShipDate(data, ship, sailDate)) {
+          found = data?.reference_sail_code || data?.sail_code || null;
+        }
+      });
+      if (found != null && String(found).trim()) return String(found).trim();
+    }
+
+    const direct = resolveSelectionReferenceCode(detail);
+    if (direct && instanceRef.current) {
+      let found = null;
+      forEachTableRow(instanceRef.current, (row) => {
+        if (found) return;
+        const data = row.getData?.();
+        if (masterRowMatchesReference(data, direct)) {
+          found = data?.reference_sail_code || data?.sail_code || null;
+        }
+      });
+      if (found != null && String(found).trim()) return String(found).trim();
+    }
+    return null;
+  }, []);
+
+  /** Keep pending until the master row is actually visible and scrolled into view. */
+  const tryRevealPendingOrSelected = useCallback(() => {
+    const pending = pendingExternalDetailRef.current;
+    if (pending) {
+      const code = resolveIncomingReference(pending);
+      if (code) selectedReferenceRef.current = code;
+    }
+    if (!selectedReferenceRef.current) return false;
+    if (revealSelectedMaster()) {
+      pendingExternalDetailRef.current = null;
+      return true;
+    }
+    revealSelectedMasterSoon();
+    return false;
+  }, [resolveIncomingReference, revealSelectedMaster, revealSelectedMasterSoon]);
+
+  /**
+   * Live external link only: widen DATE once, then select/reveal.
+   * Never call ensure from masters refresh — that fought StatusBar DATE changes.
+   */
+  const acceptExternalSelection = useCallback((detail, { widen = true } = {}) => {
+    if (!detail || typeof detail !== 'object') return;
+    // Stay pending until reveal succeeds (row may appear after DATE widen / pin-fetch).
+    pendingExternalDetailRef.current = detail;
+    if (widen) {
+      const sailDate = extractSelectionSailDate(detail);
+      if (sailDate) ensureGlobalDateWindowIncludes(sailDate);
+    }
+    const referenceCode = resolveIncomingReference(detail);
+    if (referenceCode) selectedReferenceRef.current = referenceCode;
+    tryRevealPendingOrSelected();
+  }, [resolveIncomingReference, tryRevealPendingOrSelected]);
+
+  // Stable bus listeners — do not rebind (or re-ensure) when masters refresh.
   useEffect(() => {
     const handleSelect = (event) => {
-      const referenceCode = resolveSelectionReferenceCode(event?.detail);
-      const fromSelf = event?.detail?.selection_origin === 'master-sailing-explorer';
-      const alreadySelected = Boolean(
-        referenceCode
-        && selectedReferenceRef.current
-        && String(selectedReferenceRef.current) === String(referenceCode)
-      );
-      selectedReferenceRef.current = referenceCode;
-      // Own click already painted the row. Skip the table walk and group open.
-      if (fromSelf || alreadySelected) {
+      const detail = event?.detail;
+      const fromSelf = detail?.selection_origin === 'master-sailing-explorer';
+      if (fromSelf) {
+        const referenceCode = resolveIncomingReference(detail);
+        if (!referenceCode) return;
+        pendingExternalDetailRef.current = null;
+        selectedReferenceRef.current = referenceCode;
+        applyReferenceHighlight();
         return;
       }
-      revealSelectedMaster();
+      acceptExternalSelection(detail, { widen: true });
+    };
+    const handleGroupSelect = (event) => {
+      if (!shouldFollowGroupSelect(event?.detail)) return;
+      acceptExternalSelection(event?.detail, { widen: true });
     };
     const handleClear = () => {
+      pendingExternalDetailRef.current = null;
       selectedReferenceRef.current = null;
       applyReferenceHighlight();
     };
 
     window.addEventListener(SAIL_SELECT_EVENT, handleSelect);
     window.addEventListener(SAIL_CLEAR_EVENT, handleClear);
-
-    const persisted = resolveSelectionReferenceCode(window.lastSailSelectEvent?.detail);
-    if (persisted) {
-      selectedReferenceRef.current = persisted;
-    }
+    window.addEventListener(GROUP_SELECT_EVENT, handleGroupSelect);
+    window.addEventListener(GROUP_CLEAR_EVENT, handleClear);
 
     return () => {
       window.removeEventListener(SAIL_SELECT_EVENT, handleSelect);
       window.removeEventListener(SAIL_CLEAR_EVENT, handleClear);
+      window.removeEventListener(GROUP_SELECT_EVENT, handleGroupSelect);
+      window.removeEventListener(GROUP_CLEAR_EVENT, handleClear);
     };
-  }, [applyReferenceHighlight, revealSelectedMaster]);
+  }, [acceptExternalSelection, applyReferenceHighlight, resolveIncomingReference]);
+
+  // One-shot hydrate from last bus events. Do not widen here — that belongs to
+  // live Link only; remount must not fight the user's StatusBar DATE choice.
+  useEffect(() => {
+    if (didHydrateSelectionRef.current) return;
+    didHydrateSelectionRef.current = true;
+    const lastGroupDetail = window.lastGroupSelectEvent?.detail;
+    const persistedDetail = (
+      (lastGroupDetail && shouldFollowGroupSelect(lastGroupDetail) ? lastGroupDetail : null)
+      || window.lastSailSelectEvent?.detail
+      || null
+    );
+    if (!persistedDetail) return;
+    if (persistedDetail.selection_origin === 'master-sailing-explorer') {
+      const code = resolveIncomingReference(persistedDetail);
+      if (code) selectedReferenceRef.current = code;
+      return;
+    }
+    acceptExternalSelection(persistedDetail, { widen: false });
+  }, [acceptExternalSelection, resolveIncomingReference]);
+
+  // Container resolved a linked master — adopt and reveal (ship-level follow).
+  useEffect(() => {
+    if (linkFollow?.state === 'unavailable') {
+      pendingExternalDetailRef.current = null;
+      // Do not keep a stale MSE row highlighted as if the Link landed.
+      selectedReferenceRef.current = null;
+      applyReferenceHighlight();
+      return;
+    }
+    if (!focusReferenceCode) return;
+    pendingExternalDetailRef.current = null;
+    selectedReferenceRef.current = focusReferenceCode;
+    tryRevealPendingOrSelected();
+  }, [
+    applyReferenceHighlight,
+    focusReferenceCode,
+    linkFollow?.state,
+    masters,
+    tryRevealPendingOrSelected,
+  ]);
+
+  // After DATE widen / pin-fetch / criteria refilter: resolve pending and reveal.
+  // Do not call ensure here — user DATE changes must stick.
+  useEffect(() => {
+    if (focusReferenceCode) return;
+    tryRevealPendingOrSelected();
+  }, [focusReferenceCode, masters, tryRevealPendingOrSelected]);
+
+  useEffect(() => {
+    const onCriteria = () => {
+      window.requestAnimationFrame(() => {
+        tryRevealPendingOrSelected();
+      });
+    };
+    window.addEventListener(DASHBOARD_GLOBAL_CRITERIA_EVENT, onCriteria);
+    return () => window.removeEventListener(DASHBOARD_GLOBAL_CRITERIA_EVENT, onCriteria);
+  }, [tryRevealPendingOrSelected]);
 
   useEffect(() => {
     let holder = null;
@@ -865,7 +1037,31 @@ const MasterSailingExplorerPresenter = ({
     >
       <header className="talia-report__header">
         <div className="talia-report__header-left">
-          <h2 className="talia-report__title">Master Sailing Explorer</h2>
+          <h2 className="talia-report__title">
+            Master Sailing Explorer
+            {linkFollow?.state === 'unavailable' ? (
+              <span
+                className="ms-explorer-link-badge ms-explorer-link-badge--unavailable"
+                title={linkFollow.reason || 'Linked sailing not available'}
+                aria-label="Link unavailable"
+              >
+                Link unavailable
+              </span>
+            ) : null}
+            {linkFollow?.state === 'resolving' ? (
+              <span className="ms-explorer-link-badge ms-explorer-link-badge--resolving">
+                Finding sailing…
+              </span>
+            ) : null}
+            {linkFollow?.state === 'linked' && linkFollow.sailCode ? (
+              <span
+                className="ms-explorer-link-badge ms-explorer-link-badge--linked"
+                title="Following linked sailing"
+              >
+                Linked · {linkFollow.sailCode}
+              </span>
+            ) : null}
+          </h2>
           <p className="talia-report__subtitle">
             {isCompact
               ? `${masterCount} master sailings · date · booked · vs target`
@@ -873,6 +1069,23 @@ const MasterSailingExplorerPresenter = ({
           </p>
         </div>
       </header>
+      {linkFollow?.state === 'unavailable' ? (
+        <div className="talia-callout talia-callout--warning ms-explorer-link-callout" role="status">
+          <strong>Link unavailable.</strong>
+          {' '}
+          {linkFollow.reason || 'No matching master sailing for this group selection.'}
+          {linkFollow.sailDate || linkFollow.shipCode ? (
+            <span>
+              {' '}
+              ({[linkFollow.shipCode, linkFollow.sailDate ? formatDayMonYy(linkFollow.sailDate) : null]
+                .filter(Boolean)
+                .join(' · ')})
+            </span>
+          ) : null}
+          {' '}
+          Group-level reports can still follow; Master Sailing Explorer only shows sailings in the Master Sail extract.
+        </div>
+      ) : null}
       <div className={`master-sailing-panel__filters talia-report-filters${showFilters ? '' : ' talia-report-filters--hidden'}`}>
         {FILTER_FIELDS.map(([field, label]) => (
           <label key={field} className="master-sailing-panel__filter talia-report-filters__group">

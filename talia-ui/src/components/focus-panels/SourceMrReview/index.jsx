@@ -19,6 +19,7 @@ import {
   GROUP_SELECT_EVENT,
   SAIL_CLEAR_EVENT,
   SAIL_SELECT_EVENT,
+  shouldFollowGroupSelect,
 } from '../../../lib/eventBus';
 import { setInventoryItems } from '../../../services/data/inventoryReferenceService';
 import PanelDataState from '../../shared/PanelDataState';
@@ -320,6 +321,7 @@ const SourceMrReviewContainer = ({ panelInstanceId, panelComponentId }) => {
 
   useEffect(() => {
     const onGroupSelect = (event) => {
+      if (!shouldFollowGroupSelect(event?.detail)) return;
       const groupId = extractGroupIdFromEvent(event?.detail);
       if (!groupId) return;
       const quotes = review?.notableQuotes || [];

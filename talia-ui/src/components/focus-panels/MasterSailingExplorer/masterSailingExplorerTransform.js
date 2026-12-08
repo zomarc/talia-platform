@@ -472,6 +472,7 @@ export const buildMasterSailingExplorerBundle = ({
   hierarchyRows,
   occupancyRows,
   shipDayBerthRows,
+  forceIncludeSailCodes = null,
 }) => {
   const summaryMaps = bookingSummaryRows?.length
     ? guestsAndGuaranteedFromBookingSummary(bookingSummaryRows)
@@ -482,7 +483,12 @@ export const buildMasterSailingExplorerBundle = ({
       guest_count: row?.guest_count,
     }))
     : reservationRows;
-  const masters = buildMasterSailingRows(masterSailRows, inventoryItems, reservationRowsForMasters);
+  const masters = buildMasterSailingRows(
+    masterSailRows,
+    inventoryItems,
+    reservationRowsForMasters,
+    { forceIncludeSailCodes }
+  );
   const segmentsByMaster = buildSegmentsByMaster(hierarchyRows);
   const guestsBySailCode = summaryMaps
     ? summaryMaps.guestsBySailCode
@@ -610,6 +616,70 @@ export const resolveSelectionReferenceCode = (detail) => {
   if (code == null) return null;
   const normalized = String(code).trim();
   return normalized || null;
+};
+
+/** Sail departure date (YYYY-MM-DD) from a sail/group select payload. */
+export const extractSelectionSailDate = (detail) => {
+  if (!detail || typeof detail !== 'object') return null;
+  const raw = detail.sail_date_from
+    || detail.sailDateFrom
+    || detail.sailDate
+    || detail.row_data?.sail_date_from
+    || detail.row_data?.sailDateFrom
+    || detail.row_data?.sailDate
+    || null;
+  if (raw == null) return null;
+  const key = String(raw).trim().slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(key) ? key : null;
+};
+
+/** Ship code from a sail/group select payload. */
+export const extractSelectionShipCode = (detail) => {
+  if (!detail || typeof detail !== 'object') return null;
+  const raw = detail.ship_code
+    || detail.Ship_Code
+    || detail.canonical_scope?.ship_code
+    || detail.row_data?.ship_code
+    || detail.row_data?.Ship_Code
+    || null;
+  if (raw == null) return null;
+  const normalized = String(raw).trim().toUpperCase();
+  return normalized || null;
+};
+
+/** True when a master row matches ship + departure date (fallback when sail_code absent). */
+export const masterRowMatchesShipDate = (row, shipCode, sailDate) => {
+  if (!row || row.row_type !== 'master' || !shipCode || !sailDate) return false;
+  const ship = String(row.ship_code || '').trim().toUpperCase();
+  const date = String(row.sail_date_from || '').trim().slice(0, 10);
+  return ship === String(shipCode).trim().toUpperCase() && date === sailDate;
+};
+
+/**
+ * Resolve reference sail code against explorer masters.
+ * Prefer ship + departure when the inbound sail_code is missing from the list
+ * (Synapse/G-codes often are not master_sail codes).
+ */
+export const resolveSelectionReferenceCodeFromMasters = (detail, masters = []) => {
+  const list = Array.isArray(masters) ? masters : [];
+  const direct = resolveSelectionReferenceCode(detail);
+  if (direct) {
+    const byCode = list.find((row) => masterRowMatchesReference(row, direct));
+    if (byCode) {
+      const code = byCode.reference_sail_code || byCode.sail_code;
+      return code == null ? null : (String(code).trim() || null);
+    }
+  }
+  const ship = extractSelectionShipCode(detail);
+  const sailDate = extractSelectionSailDate(detail);
+  if (ship && sailDate) {
+    const match = list.find((row) => masterRowMatchesShipDate(row, ship, sailDate));
+    if (match) {
+      const code = match.reference_sail_code || match.sail_code;
+      return code == null ? null : (String(code).trim() || null);
+    }
+  }
+  return null;
 };
 
 /** True when a master explorer row matches the active reference selection. */

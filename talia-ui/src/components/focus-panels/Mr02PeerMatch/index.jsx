@@ -17,6 +17,7 @@ import {
   GROUP_SELECT_EVENT,
   SAIL_CLEAR_EVENT,
   SAIL_SELECT_EVENT,
+  shouldFollowGroupSelect,
 } from '../../../lib/eventBus';
 import {
   PEER_CANDIDATE_CAP,
@@ -119,6 +120,8 @@ const Mr02PeerMatchContainer = ({ panelInstanceId, panelComponentId }) => {
   const lastLiveByIdRef = useRef(new Map());
   const peerLoadGenRef = useRef(0);
   const lastSailHintRef = useRef('');
+  const pathQueryKeyRef = useRef('');
+  const pathLoadGenRef = useRef(0);
 
   const { isPaused, shouldSkipRefresh, fetchGraphql, onResumeFetch } = usePanelTrackedFetch(
     panelInstanceId,
@@ -197,6 +200,7 @@ const Mr02PeerMatchContainer = ({ panelInstanceId, panelComponentId }) => {
 
   useEffect(() => {
     const onGroupSelect = (event) => {
+      if (!shouldFollowGroupSelect(event?.detail)) return;
       const id = extractGroupIdFromEvent(event?.detail);
       if (id) setPickedGroupId(id);
       const ship = extractShipCodeFromEvent(event?.detail);
@@ -242,21 +246,26 @@ const Mr02PeerMatchContainer = ({ panelInstanceId, panelComponentId }) => {
   }, [liveRowsWithMarket]);
 
   const sailDateHint = useMemo(() => {
-    const live = liveRowsWithMarket.find((r) => String(r.group_id) === String(pickedGroupId))
-      || lastLiveByIdRef.current.get(String(pickedGroupId || ''));
+    const pick = String(pickedGroupId || '');
+    const live = liveRowsWithMarket.find((r) => String(r.group_id) === pick)
+      || lastLiveByIdRef.current.get(pick);
     if (live?.sail_date_from) return String(live.sail_date_from).slice(0, 10);
-    const path = pathGroups.find((g) => String(g.groupId) === String(pickedGroupId));
+    const path = pathGroups.find((g) => String(g.groupId) === pick);
     if (path?.sailDateFrom) return String(path.sailDateFrom).slice(0, 10);
-    if (liveRowsWithMarket[0]?.sail_date_from) {
-      return String(liveRowsWithMarket[0].sail_date_from).slice(0, 10);
-    }
-    // Keep last known sail date during reservation blanks so observation/DTD do not flicker
+    // Never fall back to another group's sailing — that flips the peer-universe
+    // window (as-of / trailing history) and reloads path+peers in a loop.
     return lastSailHintRef.current || '';
   }, [liveRowsWithMarket, pathGroups, pickedGroupId]);
 
   useEffect(() => {
     if (sailDateHint) lastSailHintRef.current = sailDateHint;
   }, [sailDateHint]);
+
+  const pinSailHint = useCallback((value) => {
+    const key = String(value || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return;
+    lastSailHintRef.current = key;
+  }, []);
 
   const observation = useMemo(
     () => resolveObservationContext(sailDateHint, { dtdOverride: selectedDtd }),
@@ -282,6 +291,9 @@ const Mr02PeerMatchContainer = ({ panelInstanceId, panelComponentId }) => {
       setPathLoading(false);
       return;
     }
+    const queryKey = `${queryShip || ''}|${queryFrom || ''}|${queryTo || ''}`;
+    const gen = ++pathLoadGenRef.current;
+    pathQueryKeyRef.current = queryKey;
     setPathLoading(true);
     setPathError(null);
     try {
@@ -296,6 +308,7 @@ const Mr02PeerMatchContainer = ({ panelInstanceId, panelComponentId }) => {
         purpose: 'Load MR02 peer universe',
         tableName: 'sw_etl_group',
       });
+      if (gen !== pathLoadGenRef.current || pathQueryKeyRef.current !== queryKey) return;
       const groups = (data?.sourceMrPath?.groups || []).map((g) => ({
         ...g,
         cancelled: Boolean(g.cancelled),
@@ -303,10 +316,11 @@ const Mr02PeerMatchContainer = ({ panelInstanceId, panelComponentId }) => {
       setPathGroups(groups);
     } catch (err) {
       if (err?.code === 'PANEL_PAUSED') return;
+      if (gen !== pathLoadGenRef.current || pathQueryKeyRef.current !== queryKey) return;
       setPathError(err?.message || 'Failed to load historic peer universe');
       setPathGroups([]);
     } finally {
-      setPathLoading(false);
+      if (gen === pathLoadGenRef.current) setPathLoading(false);
     }
   }, [panelComponentId, queryFrom, queryShip, queryTo]);
 
@@ -531,25 +545,48 @@ const Mr02PeerMatchContainer = ({ panelInstanceId, panelComponentId }) => {
     const id = groupId == null ? null : String(groupId).trim();
     setPickedGroupId(id);
     if (!id) return;
-    const live = liveRowsWithMarket.find((r) => String(r.group_id) === id);
+    const live = liveRowsWithMarket.find((r) => String(r.group_id) === id)
+      || lastLiveByIdRef.current.get(id);
+    const path = pathGroups.find((g) => String(g.groupId) === id);
+    const sailDateFrom = live?.sail_date_from || path?.sailDateFrom || null;
+    pinSailHint(sailDateFrom);
+    // Local target change only — linked emit woke Historic/Retrospect/Accuracy/MSE
+    // and reloaded sourceMrPath on every dropdown pick (felt like a constant loop).
     emitGroupSelect({
       group_id: id,
       sail_code: selectedSailCode || live?.sail_code || null,
-      ship_code: live?.ship_code || shipChoice || null,
+      ship_code: live?.ship_code || path?.shipCode || shipChoice || null,
+      sail_date_from: sailDateFrom,
       selection_origin: 'mr02-peer-match',
+      link_panels: false,
       row_data: {
         group_id: id,
         sail_code: selectedSailCode || live?.sail_code || null,
+        ship_code: live?.ship_code || path?.shipCode || null,
+        sail_date_from: sailDateFrom,
       },
     });
   };
 
   const handlePeerClick = (peerGroupId) => {
     if (!peerGroupId) return;
+    const id = String(peerGroupId).trim();
+    if (!id) return;
+    const path = pathGroups.find((g) => String(g.groupId) === id);
+    const sailDateFrom = path?.sailDateFrom || null;
+    pinSailHint(sailDateFrom);
+    setPickedGroupId(id);
     emitGroupSelect({
-      group_id: String(peerGroupId),
+      group_id: id,
+      ship_code: path?.shipCode || shipChoice || null,
+      sail_date_from: sailDateFrom,
       selection_origin: 'mr02-peer-match-peer',
-      row_data: { group_id: String(peerGroupId) },
+      link_panels: false,
+      row_data: {
+        group_id: id,
+        ship_code: path?.shipCode || null,
+        sail_date_from: sailDateFrom,
+      },
     });
   };
 

@@ -6,7 +6,7 @@
 | **Status** | Shipped (registry + panel picker + Retrospect compare + MR01 presets + MR02 peer prior) |
 | **Date** | 6 November 2026 · updated 25 November 2026 |
 | **Author** | Talia delivery |
-| **Related** | D005 · D006 · D006-1 · D012 MR Retrospect · D018 · D019 · Groups Explorer · Talia MR Method · Historic MR Path |
+| **Related** | D005 · D006 · D006-1 · D012 MR Retrospect · D018 · D019 · D021 accuracy · Groups Explorer · Talia MR Method · Historic MR Path |
 | **Audience** | Revenue Management · Product / delivery |
 | **Code** | `talia-ui/src/lib/mrModels/` |
 
@@ -49,12 +49,13 @@ Default Views model remains **MR01** until Retrospect backtests favour MR02.
 
 ## 4. Accuracy metrics (Retrospect)
 
-Per model, on a group or sail window:
+Per model, on a group or sail window (see **D021** for long-horizon portfolio measurement):
 
-- **Abs gap at DTD** — `|expected − outcomeNamed|`
+- **Abs gap at DTD** — `|expected − outcomeNamed|` (report at least @120 / @180 when present)
 - **Signed bias** — expected − outcome
 - **Earliest accurate DTD** — largest DTD where abs gap ≤ max(5 guests, 10% of outcome)
-- **Path error** — mean abs gap across DTDs (lower is better)
+- **Far-path error** — mean abs gap for DTD ≥ 120 (and ≥ 180) — **headline rank**
+- **Path error** — mean abs gap across all DTDs (secondary)
 
 ---
 

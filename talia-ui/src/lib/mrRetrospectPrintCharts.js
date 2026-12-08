@@ -3,10 +3,8 @@
  */
 
 import { buildDtdAxisScale } from './dtdHorizon.js';
+import { getMrRolePrintColor } from './mrModels/display.js';
 import {
-  PRINT_NAMED,
-  PRINT_SOURCE,
-  PRINT_TALIA,
   printAxis,
   printLegend,
   renderPrintChart,
@@ -28,6 +26,9 @@ export function captureMrRetrospectCharts({
   showAxisLabels = true,
 } = {}) {
   if (typeof document === 'undefined' || !steps.length) return [];
+  const sourceColor = getMrRolePrintColor('source');
+  const taliaColor = getMrRolePrintColor('talia');
+  const namedColor = getMrRolePrintColor('named');
   const dtdAxis = buildDtdAxisScale(steps.map((row) => row.dtd));
   const xAxis = printAxis(dtdAxis.title, showAxisLabels);
   const pointRadius = steps.map((row) => (
@@ -41,24 +42,24 @@ export function captureMrRetrospectCharts({
         {
           label: 'Source expected',
           data: steps.map((row) => Math.round(Number(row.sourceExpectedGuests) || 0)),
-          borderColor: PRINT_SOURCE,
-          backgroundColor: PRINT_SOURCE,
+          borderColor: sourceColor,
+          backgroundColor: sourceColor,
           tension: 0.15,
           pointRadius,
         },
         {
           label: 'Talia expected',
           data: steps.map((row) => Math.round(Number(row.taliaExpectedGuests) || 0)),
-          borderColor: PRINT_TALIA,
-          backgroundColor: PRINT_TALIA,
+          borderColor: taliaColor,
+          backgroundColor: taliaColor,
           tension: 0.15,
           pointRadius,
         },
         {
           label: 'Named (outcome)',
           data: steps.map((row) => Math.round(Number(row.outcomeNamed) || 0)),
-          borderColor: PRINT_NAMED,
-          backgroundColor: PRINT_NAMED,
+          borderColor: namedColor,
+          backgroundColor: namedColor,
           borderDash: [5, 4],
           tension: 0,
           pointRadius: 0,

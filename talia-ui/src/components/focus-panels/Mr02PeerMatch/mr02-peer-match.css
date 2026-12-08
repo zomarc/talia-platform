@@ -296,16 +296,16 @@
   letter-spacing: 0.02em;
   line-height: 1.1;
   text-transform: uppercase;
-  background: color-mix(in srgb, var(--theme-accent, #5b9fd4) 16%, transparent);
-  color: var(--theme-fg, #e8eef8);
+  background: color-mix(in srgb, var(--theme-perf-good, #4caf50) 16%, transparent);
+  color: color-mix(in srgb, var(--theme-perf-good, #4caf50) 72%, var(--theme-fg, #e8eef8));
 }
 
 .mr02-peer-match__badge--critical {
-  background: color-mix(in srgb, #e07070 28%, transparent);
-  color: #ffd5d5;
+  background: color-mix(in srgb, var(--theme-error, #f44336) 16%, transparent);
+  color: color-mix(in srgb, var(--theme-error, #f44336) 72%, var(--theme-fg, #e8eef8));
 }
 
 .mr02-peer-match__badge--high {
-  background: color-mix(in srgb, #e0a070 28%, transparent);
-  color: #ffe8d5;
+  background: color-mix(in srgb, var(--theme-warning, #ff9800) 16%, transparent);
+  color: color-mix(in srgb, var(--theme-warning, #ff9800) 72%, var(--theme-fg, #e8eef8));
 }

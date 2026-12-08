@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import usePanelRefreshGate from '../../../hooks/usePanelRefreshGate';
 import useReportPanelLoading from '../../../hooks/useReportPanelLoading';
 import { useTableDataWithContext } from '../../../hooks/data/useTableDataWithContext';
@@ -13,12 +13,27 @@ import {
   allocScopeKey,
   indexAllocRowsByShipDate,
 } from '../../../lib/bookedComposition';
+import {
+  GROUP_CLEAR_EVENT,
+  GROUP_SELECT_EVENT,
+  SAIL_CLEAR_EVENT,
+  SAIL_SELECT_EVENT,
+  shouldFollowGroupSelect,
+} from '../../../lib/eventBus';
+import { ensureGlobalDateWindowIncludes } from '../../../hooks/useGlobalDateWindow';
 import { setInventoryItems } from '../../../services/data/inventoryReferenceService';
 import profileCompareService from '../../../services/data/profileCompareService';
+import { trackedFetchGraphql } from '../../../services/data/trackedGraphql';
 import PanelDataState from '../../shared/PanelDataState';
 import { indexDistributionBundlesBySailCode } from '../Distribution/distributionTransform';
 import MasterSailingExplorerPresenter from './MasterSailingExplorerPresenter';
-import { buildMasterSailingExplorerBundle } from './masterSailingExplorerTransform';
+import { fetchLinkedMasterSail } from './fetchLinkedMasterSail';
+import {
+  buildMasterSailingExplorerBundle,
+  extractSelectionSailDate,
+  extractSelectionShipCode,
+  resolveSelectionReferenceCode,
+} from './masterSailingExplorerTransform';
 
 const MASTER_SAIL_FILTERS = { is_main: 1 };
 const INVENTORY_FILTERS = { is_operational: true };
@@ -106,6 +121,14 @@ const MasterSailingExplorerContainer = ({ panelInstanceId, panelComponentId }) =
     columns: COMMERCIAL_SAIL_COLUMNS,
   });
   const [distributionEnabled, setDistributionEnabled] = useState(false);
+  /** Master rows pin-fetched for external Link when outside the criteria window. */
+  const [linkedMasterRows, setLinkedMasterRows] = useState([]);
+  /**
+   * Ship-level follow status for Accuracy/GE Link.
+   * idle | resolving | linked | unavailable
+   */
+  const [linkFollow, setLinkFollow] = useState({ state: 'idle' });
+  const linkedFetchGenRef = useRef(0);
 
   const enableDistribution = useCallback(() => {
     setDistributionEnabled(true);
@@ -123,8 +146,22 @@ const MasterSailingExplorerContainer = ({ panelInstanceId, panelComponentId }) =
     panelComponentId,
     contextMapper: () => null,
     filters: MASTER_SAIL_FILTERS,
-    limit: 500,
+    // Historic SW_ETL window (~2022+) needs more than a short forward slice.
+    limit: 5000,
   });
+
+  const masterSailRowsForBundle = useMemo(() => {
+    const base = Array.isArray(masterSailRows) ? masterSailRows : [];
+    if (!linkedMasterRows.length) return base;
+    const seen = new Set(
+      base.map((row) => String(row?.sail_code || '').trim()).filter(Boolean)
+    );
+    const extras = linkedMasterRows.filter((row) => {
+      const code = String(row?.sail_code || '').trim();
+      return code && !seen.has(code);
+    });
+    return extras.length ? [...extras, ...base] : base;
+  }, [linkedMasterRows, masterSailRows]);
 
   const {
     data: inventoryRows,
@@ -257,22 +294,216 @@ const MasterSailingExplorerContainer = ({ panelInstanceId, panelComponentId }) =
     [hierarchyRows]
   );
 
+  const forceIncludeSailCodes = useMemo(() => (
+    linkedMasterRows
+      .map((row) => String(row?.sail_code || '').trim())
+      .filter(Boolean)
+  ), [linkedMasterRows]);
+
   const explorerBundle = useMemo(
     () => buildMasterSailingExplorerBundle({
-      masterSailRows,
+      masterSailRows: masterSailRowsForBundle,
       inventoryItems: inventoryRows,
       bookingSummaryRows,
       hierarchyRows: filteredHierarchyRows,
       shipDayBerthRows,
+      forceIncludeSailCodes,
     }),
     [
-      masterSailRows,
+      masterSailRowsForBundle,
       inventoryRows,
       bookingSummaryRows,
       filteredHierarchyRows,
       shipDayBerthRows,
+      forceIncludeSailCodes,
     ]
   );
+
+  const masterSailRowsForBundleRef = useRef(masterSailRowsForBundle);
+  masterSailRowsForBundleRef.current = masterSailRowsForBundle;
+
+  // Follow linked sail/group select at ship/sailing level: widen DATE, pin-fetch
+  // the master if needed, or mark link unavailable when Master Sail has no row.
+  useEffect(() => {
+    let debounceTimer = null;
+    let pendingDetail = null;
+
+    const findLocalMaster = ({ sailCode, referenceCode, shipCode, sailDate }) => {
+      const rows = masterSailRowsForBundleRef.current || [];
+      const matchCode = (want) => {
+        if (!want) return null;
+        return rows.find((row) => {
+          const code = String(row?.sail_code || '').trim();
+          const ref = String(row?.reference_sail_code || code).trim();
+          const masterVoyage = String(row?.master_voyage1 || '').trim();
+          return code === want || ref === want || masterVoyage === want;
+        }) || null;
+      };
+
+      // Prefer explicit master reference (segment bookings carry voyage as sail_code).
+      const byReference = matchCode(referenceCode);
+      if (byReference) return byReference;
+      const bySail = matchCode(sailCode);
+      if (bySail) return bySail;
+
+      // Ship + date — only when it hits a master already in the list (MSE is_main).
+      // Segment departures often differ from the master's sail_date_from.
+      if (shipCode && sailDate) {
+        const byShipDate = rows.find((row) => (
+          String(row?.ship_code || '').trim().toUpperCase() === shipCode
+          && String(row?.sail_date_from || '').trim().slice(0, 10) === sailDate
+          && (Number(row?.is_main) === 1 || row?.is_main === true)
+        ));
+        if (byShipDate) return byShipDate;
+      }
+      return null;
+    };
+
+    const markUnavailable = (focus, reason) => {
+      setLinkedMasterRows([]);
+      setLinkFollow({
+        state: 'unavailable',
+        sailCode: null,
+        shipCode: focus.shipCode || null,
+        sailDate: focus.sailDate || null,
+        reason,
+      });
+    };
+
+    const markLinked = (row, focus) => {
+      // Always advertise the Master Sail code, never a foreign Synapse code.
+      const code = String(row?.sail_code || '').trim() || null;
+      if (!code) {
+        markUnavailable(focus, 'Resolved sailing has no master sail code.');
+        return;
+      }
+      setLinkFollow({
+        state: 'linked',
+        sailCode: code,
+        shipCode: String(row?.ship_code || focus.shipCode || '').trim().toUpperCase() || null,
+        sailDate: String(row?.sail_date_from || focus.sailDate || '').trim().slice(0, 10) || null,
+        reason: null,
+      });
+    };
+
+    const runPin = async (detail, { widen = true } = {}) => {
+      if (!detail || typeof detail !== 'object') return;
+      if (detail.selection_origin === 'master-sailing-explorer') return;
+
+      const sailDate = extractSelectionSailDate(detail);
+      // Prefer reference (master). Keep voyage/segment sail_code separately.
+      const referenceCode = resolveSelectionReferenceCode(detail);
+      const voyageCode = (() => {
+        const raw = detail.sail_code
+          || detail.row_data?.sail_code
+          || null;
+        if (raw == null) return null;
+        const text = String(raw).trim();
+        return text || null;
+      })();
+      const shipCode = extractSelectionShipCode(detail);
+      const focus = {
+        sailCode: voyageCode,
+        referenceCode,
+        shipCode,
+        sailDate,
+      };
+
+      if (!referenceCode && !voyageCode && !(shipCode && sailDate)) {
+        markUnavailable(focus, 'Link has no sail code or ship + departure date.');
+        return;
+      }
+
+      setLinkFollow({
+        state: 'resolving',
+        sailCode: null,
+        shipCode: shipCode || null,
+        sailDate: sailDate || null,
+        reason: null,
+      });
+
+      if (widen && sailDate) ensureGlobalDateWindowIncludes(sailDate);
+
+      const existing = findLocalMaster(focus);
+      if (existing) {
+        const masterFrom = String(existing?.sail_date_from || '').trim().slice(0, 10);
+        if (widen && masterFrom) ensureGlobalDateWindowIncludes(masterFrom);
+        markLinked(existing, focus);
+        return;
+      }
+
+      const generation = ++linkedFetchGenRef.current;
+      try {
+        // Resolve segment → master (master_voyage1) inside fetchLinkedMasterSail.
+        const row = await fetchLinkedMasterSail({
+          fetchGraphql: trackedFetchGraphql,
+          sailCode: voyageCode,
+          referenceSailCode: referenceCode,
+          shipCode,
+          sailDateFrom: sailDate,
+          component: panelComponentId || 'MasterSailingExplorer',
+        });
+        if (generation !== linkedFetchGenRef.current) return;
+        if (!row) {
+          const label = [shipCode || null, sailDate || null].filter(Boolean).join(' ');
+          markUnavailable(
+            focus,
+            `No master sailing in the Master Sail extract${label ? ` for ${label}` : ''}.`
+          );
+          return;
+        }
+        const masterFrom = String(row?.sail_date_from || '').trim().slice(0, 10);
+        if (widen && masterFrom) ensureGlobalDateWindowIncludes(masterFrom);
+        setLinkedMasterRows([row]);
+        markLinked(row, focus);
+      } catch (error) {
+        console.warn('[MasterSailingExplorer] linked master pin-fetch failed', error);
+        if (generation !== linkedFetchGenRef.current) return;
+        markUnavailable(focus, 'Could not resolve the linked sailing (lookup failed).');
+      }
+    };
+
+    // Coalesce sail.select + group.select from Accuracy Link into one resolve.
+    const queuePin = (detail, { widen = true } = {}) => {
+      if (!detail || typeof detail !== 'object') return;
+      pendingDetail = detail;
+      if (debounceTimer) window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(() => {
+        const next = pendingDetail;
+        pendingDetail = null;
+        debounceTimer = null;
+        void runPin(next, { widen });
+      }, 40);
+    };
+
+    const onSailSelect = (event) => {
+      queuePin(event?.detail, { widen: true });
+    };
+    const onGroupSelect = (event) => {
+      if (!shouldFollowGroupSelect(event?.detail)) return;
+      queuePin(event?.detail, { widen: true });
+    };
+    const onClear = () => {
+      if (debounceTimer) window.clearTimeout(debounceTimer);
+      debounceTimer = null;
+      pendingDetail = null;
+      linkedFetchGenRef.current += 1;
+      setLinkedMasterRows([]);
+      setLinkFollow({ state: 'idle' });
+    };
+
+    window.addEventListener(SAIL_SELECT_EVENT, onSailSelect);
+    window.addEventListener(GROUP_SELECT_EVENT, onGroupSelect);
+    window.addEventListener(SAIL_CLEAR_EVENT, onClear);
+    window.addEventListener(GROUP_CLEAR_EVENT, onClear);
+    return () => {
+      if (debounceTimer) window.clearTimeout(debounceTimer);
+      window.removeEventListener(SAIL_SELECT_EVENT, onSailSelect);
+      window.removeEventListener(GROUP_SELECT_EVENT, onGroupSelect);
+      window.removeEventListener(SAIL_CLEAR_EVENT, onClear);
+      window.removeEventListener(GROUP_CLEAR_EVENT, onClear);
+    };
+  }, [panelComponentId]);
 
   const distributionBySailCode = useMemo(() => {
     if (!distributionEnabled) return new Map();
@@ -329,11 +560,13 @@ const MasterSailingExplorerContainer = ({ panelInstanceId, panelComponentId }) =
     || bookingSummaryLoading
     || hierarchyLoading
     || shipDayLoading;
-  const error = masterError
-    || inventoryError
-    || bookingSummaryError
-    || hierarchyError
-    || shipDayError;
+  // Only master_sail failure is fatal — secondary feeds must not unmount the
+  // presenter (that blocked Link follow / reveal entirely).
+  const fatalError = masterError;
+  const hasMasters = (explorerBundle?.masters || []).length > 0;
+  const linkFollowActive = linkFollow.state === 'resolving'
+    || linkFollow.state === 'linked'
+    || linkFollow.state === 'unavailable';
 
   const [reviewBySail, setReviewBySail] = useState(() => new Map());
   const [reviewLoading, setReviewLoading] = useState(false);
@@ -460,17 +693,17 @@ const MasterSailingExplorerContainer = ({ panelInstanceId, panelComponentId }) =
 
   return (
     <PanelDataState
-      loading={loading}
+      loading={loading && !hasMasters && !linkFollowActive}
       loadingMessage="Loading master sailing explorer..."
-      error={error}
+      error={fatalError}
       errorTitle="Failed to load Master Sailing Explorer"
-      empty={!explorerBundle?.masters || explorerBundle.masters.length === 0}
+      empty={!hasMasters && !linkFollowActive && !loading}
       emptyMessage="No master sailing data available"
       onRetry={handleRefresh}
     >
       <MasterSailingExplorerPresenter
         masters={mastersWithReview}
-        dayDetailsByMaster={explorerBundle.dayDetailsByMaster}
+        dayDetailsByMaster={explorerBundle?.dayDetailsByMaster}
         distributionBySailCode={distributionBySailCode}
         distributionLoading={
           distributionEnabled
@@ -483,6 +716,8 @@ const MasterSailingExplorerContainer = ({ panelInstanceId, panelComponentId }) =
         onRefresh={handleRefresh}
         panelInstanceId={panelInstanceId}
         panelComponentId={panelComponentId}
+        linkFollow={linkFollow}
+        focusReferenceCode={linkFollow.state === 'linked' ? linkFollow.sailCode : null}
       />
     </PanelDataState>
   );

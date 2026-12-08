@@ -439,18 +439,35 @@ const MyChart = ({ data }) => {
 ### Layout: Dockview
 
 - **Always use Dockview** for layout management
-- Follow patterns in `App.jsx` and `Dashboard.jsx`
-- Do not manipulate Dockview's layout system directly
+- Follow patterns in `Dashboard.jsx` and `components/dockview/`
 - Use `api.addPanel()` with proper position references
+- Do not invent panel-local Dockview layout helpers
 
-**Important:**
-- Do not add resize event listeners
-- Do not call `api.layout()` manually
-- Do not manipulate panel positioning after creation
-- Let Dockview handle all layout and resizing naturally
-- Do not dispatch manual `window.resize` events from Dockview handlers
-- Do not call component-level resize methods (`chart.resize()`, Tabulator redraw) from Dockview events
-- Never add debounce/throttle/timer logic to "fix" Dockview resize behavior
+#### Full-width panel expand (framework only)
+
+Tab **↑** / tab double-click / `REPORT_PANEL_LAYOUT_CYCLE_EVENT` must go through the shared framework — never per focus-panel.
+
+| Piece | Location |
+|-------|----------|
+| Expand / restore | `lib/dockviewMaximize.js` |
+| Tab chrome + cycle listener | `components/dockview/TaliaDockviewTab.jsx` |
+| Load/save hygiene | `sanitizeDockviewLayoutJson` / `healDockviewVisibility` / `ensureDockviewNotMaximizedForPersist` (wired from `Dashboard.jsx`) |
+
+**Contract:**
+
+1. Expand = native `maximize()` only (no `fromJSON` / `clear()`, no CSS that rewrites `.dv-view` left/width).
+2. Restore = `exitMaximizedGroup()` only. Dockview restores its size cache — do **not** call `api.layout()`.
+3. Ordinary sash / host resize = Dockview only (`ResizeObserver`). Never rewrite `.dv-view` widths for sash drag.
+4. Before focus save: exit maximize, then `toJSON`. Before focus load: sanitize **prunes** `visible:false` groups (closed = gone) and sub-pixel slots, then `fromJSON`, then heal closes any live invisible leftovers.
+5. Expand is **session-only** (see `docs/DEVELOPMENT-WORKFLOW.md`); do not write it into focus `layoutData`.
+
+**Feature code must not:** call `fromJSON` for expand/restore; pre-hide siblings with `setVisible(false)` before maximize; add panel-local maximize/ghost CSS; or “fix” gutters inside a presenter.
+
+**General Dockview hygiene:**
+
+- Do not add ad-hoc resize listeners or timer-based “fix Dockview resize” logic
+- Do not call `api.layout()` to paper over sash/expand bugs
+- Do not dispatch manual `window.resize` or component `chart.resize()` / Tabulator redraw from Dockview events in panels
 
 ### GraphQL: Apollo Client
 
@@ -476,6 +493,7 @@ See [Report Shell Vocabulary](#report-shell-vocabulary) for Title / Filter / Act
 - **Details hook:** `hooks/usePanelDetailsVisibility.js` + `services/panelDetailsState.js` + `ReportDataDetails.jsx` — optional per-panel `commitVisible(next)`; `respectGlobal: false` only for isolated pages (e.g. Data Management).
 - **Technical meta:** `hooks/usePanelTechnicalMetaVisibility.js` + `services/panelTechnicalMetaState.js` — tab ⓘ only, not header ≣.
 - **Sub-panels:** expand/collapse inside a report (e.g. cabin group) → `hooks/useSubpanelExpansion.js`.
+- **Dock full-width (↑):** `lib/dockviewMaximize.js` + `TaliaDockviewTab` — not `useSubpanelExpansion`, not per-panel maximize.
 - Do not duplicate visibility/toggle logic per component; use standard shell classes.
 
 ## No Overrides Policy

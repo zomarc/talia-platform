@@ -3,18 +3,16 @@
  * Screen charts stay on the theme. These are drawn only when export runs.
  */
 
+import { getMrRolePrintColor } from './mrModels/display.js';
 import {
-  PRINT_NAMED,
-  PRINT_SOURCE,
-  PRINT_TALIA,
   printAxis,
   printLegend,
   renderPrintChart,
 } from './printChartCapture.js';
 
-const SOURCE = PRINT_SOURCE;
-const TALIA = PRINT_TALIA;
-const NAMED = PRINT_NAMED;
+const SOURCE = getMrRolePrintColor('source');
+const TALIA = getMrRolePrintColor('talia');
+const NAMED = getMrRolePrintColor('named');
 
 const bar = (label, data, color) => ({
   label,

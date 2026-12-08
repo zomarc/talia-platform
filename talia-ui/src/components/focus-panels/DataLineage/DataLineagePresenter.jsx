@@ -25,12 +25,19 @@ import {
   toPrintableLineageDiagramSource,
 } from '../../../lib/dataLineageDiagram';
 import {
+  buildNeedContractsMarkdown,
+  buildNeedExportRows,
+  buildRemapExportRows,
+  NEED_EXPORT_COLUMNS,
+  REMAP_EXPORT_COLUMNS,
+} from '../../../lib/dataLineageDiff';
+import {
   buildDataLineageExportHtml,
   buildDataLineageExportRows,
   DATA_LINEAGE_EXPORT_COLUMNS,
 } from '../../../lib/dataLineagePrint';
 import { formatCompactDateTime, formatCompactRelativeAge } from '../../../lib/dateFormat';
-import { registerPanelDataExport } from '../../../lib/panelDataExport';
+import { payloadFromReport, registerPanelDataExport } from '../../../lib/panelDataExport';
 import { getTabulatorOptions, initTabulator, captureTableScroll } from '../../../lib/tabulatorConfig';
 import ReportDataDetails from '../../shared/ReportDataDetails';
 import ReportProvenance from '../../shared/ReportProvenance';
@@ -266,6 +273,210 @@ const fieldColumns = [
   },
 ];
 
+const needColumns = [
+  {
+    field: 'field',
+    title: 'Concept',
+    titleShort: 'Need',
+    headerFilter: 'input',
+    minWidth: 120,
+    widthGrow: 1,
+  },
+  {
+    field: 'domain',
+    title: 'Domain',
+    titleShort: 'Domain',
+    headerFilter: 'input',
+    minWidth: 110,
+  },
+  {
+    field: 'preferredSourcesLabel',
+    title: 'Preferred source',
+    titleShort: 'Preferred',
+    headerFilter: 'input',
+    minWidth: 150,
+    widthGrow: 2,
+  },
+  {
+    field: 'frequencyLabel',
+    title: 'Frequency',
+    titleShort: 'Freq',
+    headerFilter: 'input',
+    minWidth: 110,
+  },
+  {
+    field: 'modellingPriorityLabel',
+    title: 'Modelling priority',
+    titleShort: 'Priority',
+    headerFilter: 'input',
+    minWidth: 100,
+    formatter: (cell) => {
+      const row = cell.getRow()?.getData?.() || {};
+      const label = row.modellingPriorityLabel || cell.getValue() || '—';
+      const pri = row.modellingPriority || '';
+      if (pri === 'critical' || pri === 'high') {
+        return `<span class="dl-badge dl-badge--modelling-${pri}">${label}</span>`;
+      }
+      return label;
+    },
+  },
+  {
+    field: 'temporalLabel',
+    title: 'Temporal',
+    titleShort: 'Temporal',
+    headerFilter: 'input',
+    minWidth: 110,
+  },
+  {
+    field: 'pointInTimeSourceLabel',
+    title: 'Point-in-time source',
+    titleShort: 'PIT source',
+    headerFilter: 'input',
+    minWidth: 150,
+    widthGrow: 2,
+  },
+  {
+    field: 'reason',
+    title: 'Reason',
+    titleShort: 'Reason',
+    headerFilter: 'input',
+    minWidth: 200,
+    widthGrow: 3,
+    formatter: (cell) => {
+      const text = String(cell.getValue() || '').trim();
+      if (!text) return '—';
+      const short = text.length > 140 ? `${text.slice(0, 137)}…` : text;
+      const el = document.createElement('span');
+      el.className = 'dl-need-reason';
+      el.title = text;
+      el.textContent = short;
+      return el;
+    },
+  },
+];
+
+const haveColumns = [
+  {
+    field: 'field',
+    title: 'Field',
+    titleShort: 'Have',
+    headerFilter: 'input',
+    minWidth: 120,
+    widthGrow: 1,
+  },
+  {
+    field: 'candidatesLabel',
+    title: 'Current sources',
+    titleShort: 'Sources',
+    headerFilter: 'input',
+    minWidth: 160,
+    widthGrow: 2,
+  },
+  {
+    field: 'tableNames',
+    title: 'Talia tables',
+    titleShort: 'Talia',
+    headerFilter: 'input',
+    minWidth: 120,
+    widthGrow: 1,
+  },
+  {
+    field: 'provenance',
+    title: 'Provenance',
+    titleShort: 'Prov',
+    headerFilter: 'input',
+    minWidth: 100,
+  },
+  {
+    field: 'topComponents',
+    title: 'Used by',
+    titleShort: 'Used by',
+    headerFilter: 'input',
+    minWidth: 140,
+    widthGrow: 2,
+  },
+  {
+    field: 'candidateCount',
+    title: 'Candidates',
+    titleShort: '#',
+    hozAlign: 'right',
+    width: 90,
+    sorter: 'number',
+  },
+];
+
+const diffColumns = [
+  {
+    field: 'statusLabel',
+    title: 'Status',
+    titleShort: 'Status',
+    headerFilter: 'input',
+    minWidth: 110,
+  },
+  {
+    field: 'field',
+    title: 'Concept',
+    titleShort: 'Concept',
+    headerFilter: 'input',
+    minWidth: 120,
+    widthGrow: 1,
+  },
+  {
+    field: 'preferredSourcesLabel',
+    title: 'Preferred',
+    titleShort: 'Preferred',
+    headerFilter: 'input',
+    minWidth: 140,
+    widthGrow: 2,
+  },
+  {
+    field: 'currentSourcesLabel',
+    title: 'Current',
+    titleShort: 'Current',
+    headerFilter: 'input',
+    minWidth: 140,
+    widthGrow: 2,
+  },
+  {
+    field: 'temporalLabel',
+    title: 'Temporal',
+    titleShort: 'Temporal',
+    headerFilter: 'input',
+    minWidth: 110,
+  },
+  {
+    field: 'pointInTimeSourceLabel',
+    title: 'Point-in-time source',
+    titleShort: 'PIT source',
+    headerFilter: 'input',
+    minWidth: 160,
+    widthGrow: 2,
+  },
+  {
+    field: 'matchedFieldsLabel',
+    title: 'Matched fields',
+    titleShort: 'Matched',
+    headerFilter: 'input',
+    minWidth: 120,
+  },
+  {
+    field: 'topComponents',
+    title: 'Key panels',
+    titleShort: 'Panels',
+    headerFilter: 'input',
+    minWidth: 140,
+    widthGrow: 1,
+  },
+  {
+    field: 'action',
+    title: 'Client action',
+    titleShort: 'Action',
+    headerFilter: 'input',
+    minWidth: 180,
+    widthGrow: 2,
+  },
+];
+
 const CoverageBadges = ({ row }) => (
   <span className="dl-badges" aria-label="Lineage status">
     {row.isKey ? <span className="dl-badge dl-badge--key">Key</span> : null}
@@ -295,6 +506,20 @@ const LineageCard = ({ row, selected, orientation, onSelect }) => {
     title = row.title;
     meta = row.tableNames || '—';
     secondary = `${row.tableCount || 0} tables`;
+  } else if (orientation === 'need') {
+    title = row.field;
+    meta = `${row.frequencyLabel || '—'} · ${row.modellingPriorityLabel || '—'}`;
+    secondary = row.preferredSourcesLabel || row.domain || '—';
+  } else if (orientation === 'have') {
+    title = row.label || row.field;
+    meta = row.candidatesLabel || row.sourceLabel || '—';
+    secondary = `${row.candidateCount || 0} candidates`;
+  } else if (orientation === 'diff') {
+    title = row.field;
+    meta = row.statusLabel || row.status || '—';
+    secondary = row.needsPointInTime
+      ? `${row.temporalLabel || 'Point in time'} · ${row.pointInTimeSourceLabel || '—'}`
+      : (row.currentSourcesLabel || '—');
   } else if (orientation === 'fields') {
     title = row.label || row.field;
     meta = row.sourceLabel || '—';
@@ -316,7 +541,14 @@ const LineageCard = ({ row, selected, orientation, onSelect }) => {
     >
       <span className="dl-card__title-row">
         <span className="dl-card__title">{title}</span>
-        {orientation === 'fields' ? null : <CoverageBadges row={row} />}
+        {orientation === 'fields' || orientation === 'need' || orientation === 'have' || orientation === 'diff'
+          ? null
+          : <CoverageBadges row={row} />}
+        {orientation === 'diff' && row.statusLabel ? (
+          <span className={`dl-badge dl-badge--${row.status === 'aligned' ? 'key' : 'issue'}`}>
+            {row.statusLabel}
+          </span>
+        ) : null}
       </span>
       {orientation === 'fields' && row.field && row.label ? (
         <span className="dl-card__meta"><code>{row.field}</code></span>
@@ -576,9 +808,14 @@ const DataLineagePresenter = ({
   reportShellClassName = 'talia-report',
   usageError = null,
   usageLoading = false,
+  catalogGeneratedAt = null,
+  remapDiffRows = [],
   panelInstanceId,
   panelComponentId,
 }) => {
+  const isRemapOrientation = orientation === 'need'
+    || orientation === 'have'
+    || orientation === 'diff';
   const tableRef = useRef(null);
   const instanceRef = useRef(null);
   const tableBuiltRef = useRef(false);
@@ -628,6 +865,12 @@ const DataLineagePresenter = ({
     const source = sourceFilter || 'All sources';
     const component = componentOptions.find((o) => o.id === componentFilter)?.title
       || (componentFilter ? componentFilter : 'All components');
+    if (orientation === 'need') {
+      return `Need · client data-access ask · first + seed domains`;
+    }
+    if (isRemapOrientation) {
+      return `Remap · ${orientation} · first wave · ${source} · ${component}`;
+    }
     if (orientation === 'fields') {
       return `${scope} · ${sharedOnly ? 'Shared only' : 'All fields'} · ${source} · ${component} · ${role} · ${user} · ${rec}`;
     }
@@ -640,6 +883,7 @@ const DataLineagePresenter = ({
     return `${scope} · ${category} · ${key} · ${cov} · ${source} · ${component} · ${role} · ${user} · ${rec}`;
   }, [
     orientation,
+    isRemapOrientation,
     scopeFilter,
     sharedOnly,
     sourceFilter,
@@ -657,6 +901,34 @@ const DataLineagePresenter = ({
     panelInstanceId,
     panelComponentId: panelComponentId || 'data-lineage',
     getPayload: async () => {
+      if (orientation === 'need') {
+        return payloadFromReport({
+          title: 'Talia Data Lineage — Need data-access recommendation',
+          markdown: buildNeedContractsMarkdown({
+            wave: 'client',
+            generatedAt: catalogGeneratedAt,
+          }),
+          columns: NEED_EXPORT_COLUMNS,
+          rows: buildNeedExportRows(rows),
+        });
+      }
+      if (isRemapOrientation) {
+        const diffRows = orientation === 'diff' ? rows : (remapDiffRows || []);
+        const markdown = [
+          '# Diff remapping pack (internal)',
+          '',
+          'Reconcile preferred vs current Synapse feeds. Component / Key panel usage is for remapping workshops — not the client Need pack.',
+          `Orientation: ${orientation}.`,
+          catalogGeneratedAt ? `Catalog build: ${catalogGeneratedAt}` : '',
+          '',
+        ].filter(Boolean).join('\n');
+        return payloadFromReport({
+          title: 'Talia Data Lineage — Diff remapping pack',
+          markdown,
+          columns: REMAP_EXPORT_COLUMNS,
+          rows: buildRemapExportRows(diffRows),
+        });
+      }
       let diagramSvg = '';
       const mermaidSource = diagramModel?.mermaidSource || '';
       if (mermaidSource && (diagramModel?.nodeCount || 0) > 0) {
@@ -689,15 +961,40 @@ const DataLineagePresenter = ({
         }),
       };
     },
-  }), [panelInstanceId, panelComponentId, detail, rows, orientation, filtersLabel, diagramModel]);
+  }), [
+    panelInstanceId,
+    panelComponentId,
+    detail,
+    rows,
+    orientation,
+    isRemapOrientation,
+    filtersLabel,
+    diagramModel,
+    remapDiffRows,
+    catalogGeneratedAt,
+  ]);
 
   const columns = useMemo(() => {
     if (orientation === 'components') return componentColumns;
     if (orientation === 'fields') return fieldColumns;
+    if (orientation === 'need') return needColumns;
+    if (orientation === 'have') return haveColumns;
+    if (orientation === 'diff') return diffColumns;
     return tableColumns;
   }, [orientation]);
 
   const subtitle = useMemo(() => {
+    if (orientation === 'need') {
+      return `${rows.length} required concepts (first wave) · preferred Synapse sources`;
+    }
+    if (orientation === 'have') {
+      const multi = rows.filter((r) => (r.candidateCount || 0) > 1).length;
+      return `${rows.length} consumed fields · ${multi} with multiple source candidates`;
+    }
+    if (orientation === 'diff') {
+      const open = rows.filter((r) => r.status && r.status !== 'aligned').length;
+      return `${rows.length} concepts · ${open} need client action · export remapping pack via ⬇`;
+    }
     const grain = orientation === 'components'
       ? 'components'
       : orientation === 'fields'
@@ -711,7 +1008,13 @@ const DataLineagePresenter = ({
     ? 'Components'
     : orientation === 'fields'
       ? 'Fields'
-      : 'Tables';
+      : orientation === 'need'
+        ? 'Need'
+        : orientation === 'have'
+          ? 'Have'
+          : orientation === 'diff'
+            ? 'Diff'
+            : 'Tables';
 
   const displayLabel = display === 'table'
     ? 'Table'
@@ -845,6 +1148,7 @@ const DataLineagePresenter = ({
 
       {showFilters ? (
         <div className="talia-report-filters data-lineage__filters" aria-label="Data lineage filters">
+          {!isRemapOrientation ? (
           <div className="talia-report-filters__group talia-report-filters__group--inline">
             <label className="talia-report-filters__label" htmlFor="dl-scope">Data</label>
             <select
@@ -858,6 +1162,18 @@ const DataLineagePresenter = ({
               ))}
             </select>
           </div>
+          ) : (
+          <div className="talia-report-filters__group talia-report-filters__group--inline">
+            <span className="talia-report-filters__label">
+              {orientation === 'need' ? 'Need ask' : 'Remap'}
+            </span>
+            <span className="talia-report-filters__value">
+              {orientation === 'need'
+                ? 'Client data-access recommendation · frequency · reason · modelling priority (first + seed)'
+                : 'Have / Diff (Views → Orientation) · internal remapping · first-wave domains'}
+            </span>
+          </div>
+          )}
           <div className="talia-report-filters__group talia-report-filters__group--inline">
             <label className="talia-report-filters__label" htmlFor="dl-source">Source</label>
             <select
@@ -1131,9 +1447,15 @@ const DataLineagePresenter = ({
             ) : (
               <div className="dl-empty-side">
                 <p className="dl-muted">
-                  {orientation === 'fields'
-                    ? 'Select a field to see source and components with refresh counts.'
-                    : 'Select a card or row to inspect Synapse → Talia → columns.'}
+                  {orientation === 'diff'
+                    ? 'Select a Diff row for preferred vs current sources, point-in-time need, and the remapping action.'
+                    : orientation === 'need'
+                      ? 'Select a Need concept for reason, frequency, modelling priority, and preferred Synapse feed.'
+                      : orientation === 'have'
+                        ? 'Select a Have field to see every source candidate Talia currently consumes.'
+                        : orientation === 'fields'
+                          ? 'Select a field to see source and components with refresh counts.'
+                          : 'Select a card or row to inspect Synapse → Talia → columns.'}
                 </p>
               </div>
             )}
@@ -1142,29 +1464,29 @@ const DataLineagePresenter = ({
 
         <ReportProvenance visible={showProvenance}>
           <p>
-            Primary edge is Synapse → Talia from
+            Primary edge is Synapse → Talia from sync.config (
+            <code>DATA_LINEAGE_SYNC_SOURCES</code>
+            ) with
             {' '}
             <code>tableSources</code>
-            {' '}
-            (sync.config).
+            fallback.
             {' '}
             <code>etl_table_parameters</code>
             {' '}
-            is a Seaware/original reference only. Component → tables prefer registry
+            is a Seaware/original reference only. Need is the client data-access recommendation
+            (frequency, reason, modelling priority) from
             {' '}
-            <code>tables</code>
-            , scraped
+            <code>dataLineageNeedCatalog</code>
             {' '}
-            <code>tableName</code>
-            usages, then guarded prose. Columns come from panel overrides and the Tabulator
-            field-usage catalog. Usage is tracked data refreshes (
-            <code>kind=query</code>
-            ) from
+            (first + seed domains — not the full estate). Have / Diff reconcile multi-candidate
+            remapping internally. Export Need or Diff via the tab ⬇ control. Catalog build
             {' '}
-            <code>ui_activity_events</code>
+            <code>{catalogGeneratedAt || 'unknown'}</code>
             . See Documents
             {' '}
             <strong>D015</strong>
+            {' / '}
+            <strong>D018</strong>
             .
           </p>
         </ReportProvenance>

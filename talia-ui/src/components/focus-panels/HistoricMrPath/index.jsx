@@ -20,7 +20,9 @@ import {
   GROUP_SELECT_EVENT,
   SAIL_CLEAR_EVENT,
   SAIL_SELECT_EVENT,
+  shouldFollowGroupSelect,
 } from '../../../lib/eventBus';
+import { resolveSourceMrPathEmptyState } from '../../../lib/sourceMrPathEmpty';
 import PanelDataState from '../../shared/PanelDataState';
 import HistoricMrPathPresenter from './HistoricMrPathPresenter';
 
@@ -274,6 +276,7 @@ const HistoricMrPathContainer = ({ panelInstanceId, panelComponentId }) => {
       setLocalTo('');
     };
     const onGroupSelect = (event) => {
+      if (!shouldFollowGroupSelect(event?.detail)) return;
       const groupId = extractGroupIdFromEvent(event?.detail);
       if (!groupId) return;
       setSelectedGroupId(groupId);
@@ -324,14 +327,24 @@ const HistoricMrPathContainer = ({ panelInstanceId, panelComponentId }) => {
     });
   };
 
+  const emptyState = useMemo(
+    () => resolveSourceMrPathEmptyState(path, {
+      shipCode: queryShip,
+      dateFrom: effectiveFrom || null,
+      dateTo: effectiveTo || null,
+    }),
+    [effectiveFrom, effectiveTo, path, queryShip]
+  );
+
   return (
     <PanelDataState
       loading={loading && !path}
       loadingMessage="Loading the historic MR path…"
       error={error}
       errorTitle="Historic MR path is not available"
-      empty={!loading && !error && (!path || (path.unfilteredSailedCount ?? 0) === 0)}
-      emptyMessage="The source MR extract has not been synced yet."
+      empty={!loading && !error && emptyState.empty}
+      emptyTitle={emptyState.title}
+      emptyMessage={emptyState.message}
       onRetry={loadPath}
     >
       <HistoricMrPathPresenter

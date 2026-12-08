@@ -14,6 +14,7 @@ import {
   GROUP_SELECT_EVENT,
   SAIL_CLEAR_EVENT,
   SAIL_SELECT_EVENT,
+  shouldFollowGroupSelect,
 } from '../../../lib/eventBus';
 import { setInventoryItems } from '../../../services/data/inventoryReferenceService';
 import PanelDataState from '../../shared/PanelDataState';
@@ -28,6 +29,7 @@ import {
   buildGroupsExplorerSnapshot,
   indexAgenciesById,
 } from './groupsExplorerTransform';
+import { buildLinkedGroupExplorerRow } from './linkedGroupRow';
 
 const RESERVATION_COLUMNS = [
   'res_id',
@@ -51,6 +53,19 @@ const RESERVATION_COLUMNS = [
 const mapSailContextToFilters = (detail) => (
   mapSailCodesToReservationFilters(resolveSailCodesFromDetail(detail))
 );
+
+/** Resolve explorer row key from a group.select payload (optional in-list match). */
+const resolveGroupKeyFromDetail = (detail, list = []) => {
+  const fromBus = detail?.row_data?.group_key;
+  if (fromBus != null && String(fromBus).trim()) return String(fromBus).trim();
+  const groupId = extractGroupIdFromEvent(detail);
+  if (!groupId) return null;
+  const match = (list || []).find((row) => (
+    String(row?.group_key || '') === groupId
+    || String(row?.group_id || '') === groupId
+  ));
+  return match?.group_key || groupId;
+};
 
 const GroupsExplorerContainer = ({ panelInstanceId, panelComponentId }) => {
   const [selectedGroupKey, setSelectedGroupKey] = useState(null);
@@ -116,24 +131,6 @@ const GroupsExplorerContainer = ({ panelInstanceId, panelComponentId }) => {
     || ''
   ).trim();
 
-  useEffect(() => {
-    const onClear = () => setSelectedGroupKey(null);
-    const onGroupSelect = (event) => {
-      const groupId = extractGroupIdFromEvent(event?.detail);
-      if (!groupId) return;
-      const fromBus = event?.detail?.row_data?.group_key;
-      setSelectedGroupKey(fromBus || groupId);
-    };
-    window.addEventListener(SAIL_CLEAR_EVENT, onClear);
-    window.addEventListener(GROUP_CLEAR_EVENT, onClear);
-    window.addEventListener(GROUP_SELECT_EVENT, onGroupSelect);
-    return () => {
-      window.removeEventListener(SAIL_CLEAR_EVENT, onClear);
-      window.removeEventListener(GROUP_CLEAR_EVENT, onClear);
-      window.removeEventListener(GROUP_SELECT_EVENT, onGroupSelect);
-    };
-  }, []);
-
   const agenciesById = useMemo(() => indexAgenciesById(agencies), [agencies]);
 
   const sellableRemainingPct = useMemo(() => {
@@ -155,7 +152,60 @@ const GroupsExplorerContainer = ({ panelInstanceId, panelComponentId }) => {
 
   const snapshot = useMemo(() => buildGroupsExplorerSnapshot(rows), [rows]);
 
+  useEffect(() => {
+    const onClear = () => setSelectedGroupKey(null);
+    const onGroupSelect = (event) => {
+      // link_panels:false (Accuracy click) stays local; Link uses true.
+      if (!shouldFollowGroupSelect(event?.detail)) return;
+      const key = resolveGroupKeyFromDetail(event?.detail, rows);
+      if (!key) return;
+      // Always select — even when the group is not in the current reservation
+      // extract (Details falls back to a linked stub card).
+      setSelectedGroupKey(key);
+    };
+    window.addEventListener(SAIL_CLEAR_EVENT, onClear);
+    window.addEventListener(GROUP_CLEAR_EVENT, onClear);
+    window.addEventListener(GROUP_SELECT_EVENT, onGroupSelect);
+    return () => {
+      window.removeEventListener(SAIL_CLEAR_EVENT, onClear);
+      window.removeEventListener(GROUP_CLEAR_EVENT, onClear);
+      window.removeEventListener(GROUP_SELECT_EVENT, onGroupSelect);
+    };
+  }, [rows]);
+
+  // After sail-scoped rows (re)load, keep / re-apply the latest linked group focus.
+  useEffect(() => {
+    const detail = typeof window !== 'undefined' ? window.lastGroupSelectEvent?.detail : null;
+    if (!shouldFollowGroupSelect(detail)) return;
+    const key = resolveGroupKeyFromDetail(detail, rows);
+    if (key) setSelectedGroupKey(key);
+  }, [rows, selectedSailCode]);
+
   useReportPanelLoading(panelInstanceId, panelComponentId, loading);
+
+  const selectedRow = useMemo(() => {
+    if (!selectedGroupKey) return null;
+    const fromTable = rows.find((row) => (
+      row.group_key === selectedGroupKey || String(row.group_id) === selectedGroupKey
+    ));
+    if (fromTable) return fromTable;
+    const detail = typeof window !== 'undefined' ? window.lastGroupSelectEvent?.detail : null;
+    if (!shouldFollowGroupSelect(detail)) return null;
+    const linkedKey = resolveGroupKeyFromDetail(detail, rows);
+    if (linkedKey !== selectedGroupKey) return null;
+    return buildLinkedGroupExplorerRow(detail);
+  }, [rows, selectedGroupKey]);
+
+  // Surface a linked stub in the table when the group is not in the extract.
+  const displayRows = useMemo(() => {
+    if (!selectedRow?.linked_external) return rows;
+    const exists = rows.some((row) => (
+      row.group_key === selectedRow.group_key
+      || String(row.group_id) === String(selectedRow.group_id)
+    ));
+    if (exists) return rows;
+    return [selectedRow, ...rows];
+  }, [rows, selectedRow]);
 
   const handleSelectGroup = (row) => {
     if (!row) return;
@@ -205,11 +255,11 @@ const GroupsExplorerContainer = ({ panelInstanceId, panelComponentId }) => {
 
   return (
     <PanelDataState
-      loading={Boolean(selectedSailCode) && loading && rows.length === 0}
+      loading={Boolean(selectedSailCode) && loading && rows.length === 0 && !selectedRow}
       loadingMessage="Loading groups…"
       error={error}
       errorTitle="Failed to load groups"
-      empty={!selectedSailCode || (!loading && rows.length === 0)}
+      empty={!selectedRow && (!selectedSailCode || (!loading && rows.length === 0))}
       emptyMessage={
         selectedSailCode
           ? `No group commitments found for ${selectedSailCode}`
@@ -218,10 +268,11 @@ const GroupsExplorerContainer = ({ panelInstanceId, panelComponentId }) => {
       onRetry={selectedSailCode ? refetch : null}
     >
       <GroupsExplorerPresenter
-        rows={rows}
+        rows={displayRows}
         snapshot={snapshot}
         selectedSailCode={selectedSailCode || null}
         selectedGroupKey={selectedGroupKey}
+        selectedRow={selectedRow}
         onSelectGroup={handleSelectGroup}
         panelInstanceId={panelInstanceId}
         panelComponentId={panelComponentId || 'groups-explorer'}

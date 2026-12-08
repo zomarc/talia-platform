@@ -9,16 +9,20 @@
  */
 
 import {
+  DATA_LINEAGE_CATALOG_GENERATED_AT as generatedCatalogAt,
   DATA_LINEAGE_PANEL_TABLES as generatedPanelTables,
   DATA_LINEAGE_PANEL_TABLE_COLUMNS as generatedPanelTableColumns,
   DATA_LINEAGE_SYNC_TABLE_COLUMNS as generatedSyncTableColumns,
+  DATA_LINEAGE_SYNC_SOURCES as generatedSyncSources,
 } from './dataLineagePanelTables.generated.js';
 import { DATA_LINEAGE_PANEL_OVERRIDES } from './dataLineagePanelOverrides.js';
 
 export {
+  generatedCatalogAt,
   generatedPanelTables,
   generatedPanelTableColumns,
   generatedSyncTableColumns,
+  generatedSyncSources,
 };
 
 /** Tables used in Talia that may not appear in etl_table_parameters. */

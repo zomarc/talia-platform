@@ -9,8 +9,8 @@ import {
   applyAxisLabelVisibility,
   getChartColors,
   getChartOptions,
-  getSeriesColors,
 } from '../../../lib/chartConfig';
+import { getMrRoleColor } from '../../../lib/mrModels/index.js';
 import { formatMrPctPrecise } from '../GroupsExplorer/groupsMaterialisation';
 import { registerPanelDataExport } from '../../../lib/panelDataExport';
 import { TALIA_MR_ISSUES, TALIA_MR_LEAD, TALIA_MR_SOURCES } from '../../../lib/taliaMrMethod';
@@ -55,7 +55,8 @@ const StepChart = ({ steps, sourceRate, showLegends, showAxisLabels, showTooltip
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !steps?.length) return undefined;
-    const colors = getSeriesColors();
+    const sourceColor = getMrRoleColor('source');
+    const taliaColor = getMrRoleColor('talia');
     const ink = getChartColors();
     const labels = steps.map((item) => item.title);
     const sourcePct = sourceRate == null ? null : Math.round(Number(sourceRate) * 1000) / 10;
@@ -68,8 +69,8 @@ const StepChart = ({ steps, sourceRate, showLegends, showAxisLabels, showTooltip
             type: 'bar',
             label: 'Rate after this step',
             data: steps.map((item) => Math.round((Number(item.rate) || 0) * 1000) / 10),
-            backgroundColor: colors[1] || colors[0],
-            borderColor: colors[1] || colors[0],
+            backgroundColor: taliaColor,
+            borderColor: taliaColor,
             borderWidth: 1,
             order: 2,
           },
@@ -77,8 +78,8 @@ const StepChart = ({ steps, sourceRate, showLegends, showAxisLabels, showTooltip
             type: 'line',
             label: 'Source rate',
             data: labels.map(() => sourcePct),
-            borderColor: colors[0],
-            backgroundColor: colors[0],
+            borderColor: sourceColor,
+            backgroundColor: sourceColor,
             pointRadius: 0,
             borderWidth: 2,
             borderDash: [6, 4],

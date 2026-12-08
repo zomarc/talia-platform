@@ -50,6 +50,10 @@ Do not hand-roll `window.dispatchEvent(new CustomEvent('talia:sail.select', ...)
 
 **Group select:** Groups Explorer (and MR panels that pick a group) emit `emitGroupSelect({ group_id, sail_code?, ship_code?, row_data? })`. Sail clear / sail select without a `group_id` clears the group focus. MR panels (Talia MR, Historic MR path, MR Retrospect, Source MR effectiveness) listen for `group.select` to focus the same group.
 
+**`link_panels`:** `emitGroupSelect` defaults `link_panels: true`. Pass `link_panels: false` for local emphasis that still publishes the bus message (StatusBar / `lastGroupSelectEvent`) without waking panel listeners. Listeners must gate with `shouldFollowGroupSelect(detail)`. Explicit **Link** / Accuracy scatter **double-click** omit the flag or pass `true`.
+
+**Accuracy Link (emit-time resolve):** Resolve voyage `sail_code` from ship + `sail_date_from` via `resolveMasterSailCode` (do not require `is_main=1`). Put that sailing identity on **both** `sail.select` and `group.select` (`sail_code`, `reference_sail_code`, `ship_code`, `sail_date_from`/`to`, `group_id`) so every listener gets the same scope. Ship-level reports (MSE, Talia MR, Retrospect, …) must follow that sailing; widen StatusBar DATE when the sail is outside the current window. MSE pin-fetches and force-includes the linked master even when inventory marks it non-operational/segment. If Master Sail truly has no row, MSE shows **Link unavailable**.
+
 ---
 
 ## Data flow

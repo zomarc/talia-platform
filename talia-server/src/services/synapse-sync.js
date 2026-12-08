@@ -565,10 +565,33 @@ class SynapseSyncService {
       }
     }
 
+    // Dataset floor before UI/env override. masterSail keeps a wider historic
+    // window (SW_ETL Accuracy Link) even when synapse_default starts later.
+    const datasetDateFloor = dateRange?.from && dateRange?.to
+      ? { from: dateRange.from, to: dateRange.to }
+      : null;
+
     const isValidDateRange = (range) => {
       if (!range?.from || !range?.to) return false;
       const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
       return dateRegex.test(range.from) && dateRegex.test(range.to) && range.from <= range.to;
+    };
+
+    const unionDateRangeWithDatasetFloor = (overrideRange) => {
+      if (tableName !== 'masterSail' || !datasetDateFloor) return overrideRange;
+      if (!isValidDateRange(overrideRange)) return overrideRange;
+      const from = overrideRange.from < datasetDateFloor.from
+        ? overrideRange.from
+        : datasetDateFloor.from;
+      const to = overrideRange.to > datasetDateFloor.to
+        ? overrideRange.to
+        : datasetDateFloor.to;
+      if (from === overrideRange.from && to === overrideRange.to) return overrideRange;
+      console.log(
+        `📅 masterSail date window expanded to dataset floor: ${from} → ${to}`
+        + ` (override was ${overrideRange.from} → ${overrideRange.to})`
+      );
+      return { from, to };
     };
 
     const canApplyDateRangeOverride = () => {
@@ -615,24 +638,25 @@ class SynapseSyncService {
         console.log(`ℹ️  Date range override (${sourceLabel}) skipped for ${tableName}; no date-capable sync window configured.`);
         return false;
       }
-      dateRange = { from: overrideRange.from, to: overrideRange.to };
+      const effectiveRange = unionDateRangeWithDatasetFloor(overrideRange);
+      dateRange = { from: effectiveRange.from, to: effectiveRange.to };
       filters.forEach(filter => {
         if (filter.operator === 'between') {
-          filter.from = overrideRange.from;
-          filter.to = overrideRange.to;
+          filter.from = effectiveRange.from;
+          filter.to = effectiveRange.to;
         }
         if (filter.operator === 'subquery' && filter.subquery) {
-          filter.subquery = rewriteSubqueryDates(filter.subquery, overrideRange.from, overrideRange.to);
+          filter.subquery = rewriteSubqueryDates(filter.subquery, effectiveRange.from, effectiveRange.to);
         }
       });
       if (replace && replace.from && replace.to) {
-        replace.from = overrideRange.from;
-        replace.to = overrideRange.to;
+        replace.from = effectiveRange.from;
+        replace.to = effectiveRange.to;
       }
       whereClause = this.buildWhereClause(filters);
       selectQuery = `SELECT ${columnsSql} FROM ${definition.source}${whereClause ? ` WHERE ${whereClause}` : ''}`;
       if (sourceLabel) {
-        console.log(`📅 Date range override (${sourceLabel}): ${overrideRange.from} to ${overrideRange.to}`);
+        console.log(`📅 Date range override (${sourceLabel}): ${effectiveRange.from} to ${effectiveRange.to}`);
       }
       return true;
     };

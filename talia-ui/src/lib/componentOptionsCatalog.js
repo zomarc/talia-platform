@@ -180,14 +180,21 @@ export const VIEW_PORT_CITY_DISPLAY = {
   default: 'table',
   choiceLabels: { table: 'Table', map: 'Map' },
 };
-/** Data Lineage — table / component / field primary grain. */
+/** Data Lineage — table / component / field / remapping primary grain. */
 export const VIEW_LINEAGE_ORIENTATION = {
   id: 'orientation',
   label: 'Orientation',
   type: 'choice',
-  choices: ['tables', 'components', 'fields'],
+  choices: ['tables', 'components', 'fields', 'need', 'have', 'diff'],
   default: 'tables',
-  choiceLabels: { tables: 'Tables', components: 'Components', fields: 'Fields' },
+  choiceLabels: {
+    tables: 'Tables',
+    components: 'Components',
+    fields: 'Fields',
+    need: 'Need',
+    have: 'Have',
+    diff: 'Diff',
+  },
 };
 /** Data Lineage — summary grid, detailed table, or source-lineage diagram. */
 export const VIEW_LINEAGE_DISPLAY = {
@@ -544,6 +551,19 @@ export const DEFAULT_COMPONENT_OPTIONS = {
       VIEW_MR_MODEL,
       VIEW_MR01_PRESET,
       VIEW_MR_COMPARE,
+      VIEW_PROVENANCE,
+    ],
+    operations: [],
+  },
+  'mr-model-accuracy': {
+    views: [
+      VIEW_SNAPSHOT,
+      VIEW_GRAPH,
+      VIEW_DETAILS,
+      VIEW_FILTERS,
+      VIEW_TOOLTIP,
+      VIEW_LEGENDS,
+      VIEW_AXIS_LABELS,
       VIEW_PROVENANCE,
     ],
     operations: [],

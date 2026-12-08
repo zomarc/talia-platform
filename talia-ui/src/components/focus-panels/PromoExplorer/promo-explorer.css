@@ -54,8 +54,8 @@
 }
 
 .promo-explorer__badge--flag {
-  background: color-mix(in srgb, #e07070 30%, transparent);
-  color: #ffd5d5;
+  background: color-mix(in srgb, var(--theme-error, #f44336) 16%, transparent);
+  color: color-mix(in srgb, var(--theme-error, #f44336) 72%, var(--theme-fg, #e8eef8));
 }
 
 .promo-explorer__badge--related {

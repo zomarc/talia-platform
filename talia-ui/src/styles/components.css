@@ -1112,14 +1112,15 @@
 
 .talia-error__title {
   font-size: var(--theme-font-size-lg);
-  font-weight: 500;
-  color: var(--theme-error);
+  font-weight: 600;
+  color: var(--theme-error, #f44336);
 }
 
 .talia-error__message {
   font-size: var(--theme-font-size-sm);
-  color: var(--theme-text-muted);
-  max-width: 400px;
+  line-height: 1.45;
+  color: color-mix(in srgb, var(--theme-fg, #e8eef8) 78%, transparent);
+  max-width: 36rem;
 }
 
 /* ============================================================================

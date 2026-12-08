@@ -12,10 +12,10 @@ import {
   applyAxisLabelVisibility,
   getChartColors,
   getChartOptions,
-  getSeriesColors,
 } from '../../../lib/chartConfig';
 import { formatDayMonYear, formatMonYear } from '../../../lib/dateFormat';
 import { PLANNING_ASSUMPTION, planningValue } from '../../../lib/historicMrPath';
+import { getMrRoleColor } from '../../../lib/mrModels/index.js';
 import { rescorePathDays, rescorePathPayload } from '../../../lib/mrPathRescore.js';
 import { registerPanelDataExport } from '../../../lib/panelDataExport';
 import { buildHistoricMrPathExport } from '../../../lib/historicMrPathPrint';
@@ -62,16 +62,18 @@ const GuestChart = ({ rows, showLegends, showAxisLabels, showTooltip, label, exp
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !rows.length) return undefined;
-    const colors = getSeriesColors();
+    const sourceColor = getMrRoleColor('source');
+    const taliaColor = getMrRoleColor('talia');
+    const namedColor = getMrRoleColor('named');
     const ink = getChartColors();
     const chart = new Chart(canvas, {
       type: 'bar',
       data: {
         labels: rows.map((row) => row.label),
         datasets: [
-          { label: 'Source expected', data: rows.map((row) => row.source), backgroundColor: colors[0], borderColor: colors[0], borderWidth: 1 },
-          { label: 'Talia expected', data: rows.map((row) => row.talia), backgroundColor: colors[1] || colors[0], borderColor: colors[1] || colors[0], borderWidth: 1 },
-          { label: 'Named', data: rows.map((row) => row.named), backgroundColor: colors[2] || colors[0], borderColor: colors[2] || colors[0], borderWidth: 1 },
+          { label: 'Source expected', data: rows.map((row) => row.source), backgroundColor: sourceColor, borderColor: sourceColor, borderWidth: 1 },
+          { label: 'Talia expected', data: rows.map((row) => row.talia), backgroundColor: taliaColor, borderColor: taliaColor, borderWidth: 1 },
+          { label: 'Named', data: rows.map((row) => row.named), backgroundColor: namedColor, borderColor: namedColor, borderWidth: 1 },
         ],
       },
       options: applyAxisLabelVisibility(getChartOptions.bar({
@@ -105,9 +107,12 @@ const RangeChart = ({ source, talia, named, showAxisLabels, showTooltip, expande
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return undefined;
-    const colors = getSeriesColors();
     const ink = getChartColors();
-    const swatches = [colors[0], colors[1] || colors[0], colors[2] || colors[0]];
+    const swatches = [
+      getMrRoleColor('source'),
+      getMrRoleColor('talia'),
+      getMrRoleColor('named'),
+    ];
     const chart = new Chart(canvas, {
       type: 'bar',
       data: {

@@ -25,7 +25,9 @@ import {
 import {
   buildKnownTableNames,
   buildPanelCatalog,
+  generatedCatalogAt,
   generatedPanelTableColumns,
+  generatedSyncSources,
   generatedSyncTableColumns,
   invertFieldUsageCatalog,
 } from '../../../lib/dataLineageCatalog';
@@ -46,6 +48,11 @@ import {
   listLineageComponentOptions,
   listLineageSources,
 } from '../../../lib/dataLineageDiagram';
+import {
+  buildDiffOrientationRows,
+  buildHaveOrientationRows,
+  buildNeedOrientationRows,
+} from '../../../lib/dataLineageDiff';
 import {
   CATEGORY_FILTER_DEFAULT,
   buildComponentOrientationRows,
@@ -70,6 +77,8 @@ import { canAccessPrivilegedPanels, normalizeRole } from '../../../utils/roleUti
 import PanelDataState from '../../shared/PanelDataState';
 import componentRegistry from '../registry';
 import DataLineagePresenter from './DataLineagePresenter';
+
+const REMAP_ORIENTATIONS = new Set(['need', 'have', 'diff']);
 
 const LINEAGE_OPTIONS = {
   views: [
@@ -177,7 +186,10 @@ const DataLineageContainer = ({ panelInstanceId = null, panelComponentId = null 
     ? 'components'
     : orientationRaw === 'fields'
       ? 'fields'
-      : 'tables';
+      : REMAP_ORIENTATIONS.has(orientationRaw)
+        ? orientationRaw
+        : 'tables';
+  const isRemapOrientation = REMAP_ORIENTATIONS.has(orientation);
   const displayRaw = resolveViewValue(viewsState, VIEW_LINEAGE_DISPLAY);
   const display = displayRaw === 'table'
     ? 'table'
@@ -231,12 +243,27 @@ const DataLineageContainer = ({ panelInstanceId = null, panelComponentId = null 
   });
 
   const etlRows = Array.isArray(etlData) ? etlData : [];
-  const synapseEdges = useMemo(() => buildSynapseEdges(tableSources), []);
+  // Prefer generated sync.config sources; fall back to hand map for tables sync does not list.
+  const effectiveTableSources = useMemo(() => {
+    const merged = { ...tableSources };
+    Object.entries(generatedSyncSources || {}).forEach(([target, source]) => {
+      const key = String(target || '').trim();
+      if (!key || !source) return;
+      const sqlish = String(source).length > 120 || /\bSELECT\b/i.test(String(source));
+      merged[key] = {
+        ...(merged[key] || {}),
+        source: sqlish ? (merged[key]?.source || source) : source,
+        syncType: merged[key]?.syncType || key,
+      };
+    });
+    return merged;
+  }, []);
+  const synapseEdges = useMemo(() => buildSynapseEdges(effectiveTableSources), [effectiveTableSources]);
   const etlByTarget = useMemo(() => indexEtlReferenceByTarget(etlRows), [etlRows]);
 
   const knownTables = useMemo(
-    () => buildKnownTableNames(tableSources, etlRows),
-    [etlRows],
+    () => buildKnownTableNames(effectiveTableSources, etlRows),
+    [effectiveTableSources, etlRows],
   );
   const panelCatalog = useMemo(
     () => buildPanelCatalog(componentRegistry, knownTables),
@@ -379,20 +406,45 @@ const DataLineageContainer = ({ panelInstanceId = null, panelComponentId = null 
     [panelCatalog, usageMap, tableByTarget],
   );
 
-  const categoryOptions = useMemo(
-    () => listLineageCategories(componentRowsAll),
-    [componentRowsAll],
-  );
-
   const keySet = useMemo(() => indexKeyPanels(lineageFlags), [lineageFlags]);
   const suggestedSet = useMemo(
     () => buildSuggestedKeySet(suggestedUsageRows),
     [suggestedUsageRows],
   );
 
+  const needRowsAll = useMemo(() => buildNeedOrientationRows({ wave: 'client' }), []);
+  const haveRowsAll = useMemo(
+    () => buildHaveOrientationRows({
+      fieldRows: fieldRowsAll,
+      keySet,
+      firstWaveOnly: true,
+    }),
+    [fieldRowsAll, keySet],
+  );
+  const diffRowsAll = useMemo(
+    () => buildDiffOrientationRows({
+      fieldRows: fieldRowsAll,
+      keySet,
+      wave: 'first',
+      includeAligned: true,
+    }),
+    [fieldRowsAll, keySet],
+  );
+
+  const categoryOptions = useMemo(
+    () => listLineageCategories(componentRowsAll),
+    [componentRowsAll],
+  );
+
   const sourceOptions = useMemo(
-    () => listLineageSources([...tableRowsAll, ...componentRowsAll, ...fieldRowsAll]),
-    [tableRowsAll, componentRowsAll, fieldRowsAll],
+    () => listLineageSources([
+      ...tableRowsAll,
+      ...componentRowsAll,
+      ...fieldRowsAll,
+      ...haveRowsAll,
+      ...diffRowsAll,
+    ]),
+    [tableRowsAll, componentRowsAll, fieldRowsAll, haveRowsAll, diffRowsAll],
   );
   const componentOptions = useMemo(
     () => listLineageComponentOptions(panelCatalog),
@@ -404,7 +456,21 @@ const DataLineageContainer = ({ panelInstanceId = null, panelComponentId = null 
       ? componentRowsAll
       : orientation === 'fields'
         ? fieldRowsAll
-        : tableRowsAll;
+        : orientation === 'need'
+          ? needRowsAll
+          : orientation === 'have'
+            ? haveRowsAll
+            : orientation === 'diff'
+              ? diffRowsAll
+              : tableRowsAll;
+    if (isRemapOrientation) {
+      const filtered = filterRowsBySourceAndComponent(base, {
+        sourceFilter,
+        componentFilter,
+        orientation,
+      });
+      return { rows: filtered, coverageSummary: null };
+    }
     const scoped = filterRowsByScope(base, scopeFilter, orientation);
     const shared = orientation === 'fields'
       ? filterRowsBySharedOnly(scoped, sharedOnly)
@@ -436,9 +502,13 @@ const DataLineageContainer = ({ panelInstanceId = null, panelComponentId = null 
     };
   }, [
     orientation,
+    isRemapOrientation,
     componentRowsAll,
     tableRowsAll,
     fieldRowsAll,
+    needRowsAll,
+    haveRowsAll,
+    diffRowsAll,
     scopeFilter,
     sharedOnly,
     categoryFilter,
@@ -466,13 +536,14 @@ const DataLineageContainer = ({ panelInstanceId = null, panelComponentId = null 
   }, [rows, componentRowsAll]);
 
   // Always build so PDF export can embed the graph from any Display mode.
+  // Remap orientations are tabular work orders — diagram stays on table edges.
   const diagramModel = useMemo(() => {
-    // Only merge in the filtered component row(s) so the diagram stays scoped;
-    // full componentRowsAll is for selection lookup, not for edge expansion.
-    const diagramRows = orientation === 'components'
-      ? rows
+    const diagramOrientation = isRemapOrientation ? 'tables' : orientation;
+    const diagramSourceRows = isRemapOrientation ? tableRowsAll : rows;
+    const diagramRows = diagramOrientation === 'components'
+      ? diagramSourceRows
       : [
-        ...rows,
+        ...diagramSourceRows,
         ...componentRowsAll.filter((row) => {
           if (!componentFilter) return false;
           return row.panelId === componentFilter || row.componentKey === componentFilter;
@@ -480,7 +551,7 @@ const DataLineageContainer = ({ panelInstanceId = null, panelComponentId = null 
       ];
     return buildLineageDiagramModel({
       rows: diagramRows,
-      orientation,
+      orientation: diagramOrientation,
       componentFilter,
       includeCoConsumers,
       showLogicalLinks,
@@ -489,7 +560,9 @@ const DataLineageContainer = ({ panelInstanceId = null, panelComponentId = null 
     });
   }, [
     rows,
+    tableRowsAll,
     orientation,
+    isRemapOrientation,
     componentFilter,
     componentRowsAll,
     includeCoConsumers,
@@ -513,7 +586,7 @@ const DataLineageContainer = ({ panelInstanceId = null, panelComponentId = null 
       fieldByPanel,
       panelTableColumns: generatedPanelTableColumns,
       syncTableColumns: generatedSyncTableColumns,
-      tableSourcesMap: tableSources,
+      tableSourcesMap: effectiveTableSources,
       fieldLabels,
     });
     if (!base || !selection) return base;
@@ -527,8 +600,10 @@ const DataLineageContainer = ({ panelInstanceId = null, panelComponentId = null 
       coverageGap: Boolean(selection.coverageGap),
       panelId: selection.panelId,
       componentKey: selection.componentKey,
+      remapStatus: selection.status || null,
+      remapAction: selection.action || null,
     };
-  }, [selection, fieldByPanel]);
+  }, [selection, fieldByPanel, effectiveTableSources]);
 
   if (!allowed) {
     return (
@@ -554,7 +629,7 @@ const DataLineageContainer = ({ panelInstanceId = null, panelComponentId = null 
       <DataLineagePresenter
         rows={rows}
         orientation={orientation}
-        display={display}
+        display={isRemapOrientation && display === 'diagram' ? 'table' : display}
         roleFilter={roleFilter}
         userFilter={userFilter}
         recency={recency}
@@ -572,7 +647,7 @@ const DataLineageContainer = ({ panelInstanceId = null, panelComponentId = null 
         categoryOptions={categoryOptions}
         keyFilter={keyFilter}
         coverageFilter={coverageFilter}
-        coverageSummary={orientation === 'fields' ? null : coverageSummary}
+        coverageSummary={orientation === 'fields' || isRemapOrientation ? null : coverageSummary}
         userEmails={userEmails}
         onRoleFilter={setRoleFilter}
         onUserFilter={setUserFilter}
@@ -598,6 +673,8 @@ const DataLineageContainer = ({ panelInstanceId = null, panelComponentId = null 
         reportShellClassName={reportShellClassName}
         usageError={usageError || (etlError ? `ETL reference unavailable: ${etlError}` : null)}
         usageLoading={usageLoading}
+        catalogGeneratedAt={generatedCatalogAt}
+        remapDiffRows={diffRowsAll}
         panelInstanceId={panelInstanceId}
         panelComponentId={panelComponentId || 'data-lineage'}
       />

@@ -122,6 +122,48 @@
   font-weight: 650;
 }
 
+.mr-retrospect__lens {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--theme-component-gap-sm, 8px);
+  font-size: var(--theme-font-size-sm);
+}
+
+.mr-retrospect__lens span {
+  color: var(--theme-text-secondary);
+}
+
+.mr-retrospect__portfolio {
+  flex: 0 0 auto;
+  overflow-x: auto;
+  margin-top: var(--theme-component-gap-sm, 8px);
+}
+
+.mr-retrospect__portfolio-title {
+  margin: 0 0 0.35rem;
+  font-size: var(--theme-font-size-sm);
+  font-weight: 650;
+}
+
+.mr-retrospect__portfolio table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--theme-font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.mr-retrospect__portfolio th,
+.mr-retrospect__portfolio td {
+  padding: 0.25rem 0.5rem;
+  text-align: left;
+  border-bottom: 1px solid var(--theme-border);
+}
+
+.mr-retrospect__portfolio th {
+  color: var(--theme-text-secondary);
+  font-weight: 600;
+}
+
 .mr-retrospect__body > .talia-report__content > .talia-callout {
   flex: 0 0 auto;
 }

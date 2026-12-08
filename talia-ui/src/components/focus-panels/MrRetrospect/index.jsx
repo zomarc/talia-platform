@@ -20,6 +20,7 @@ import {
   GROUP_SELECT_EVENT,
   SAIL_CLEAR_EVENT,
   SAIL_SELECT_EVENT,
+  shouldFollowGroupSelect,
 } from '../../../lib/eventBus';
 import { useReportShellOptions } from '../../../hooks/useReportShellOptions';
 import {
@@ -29,16 +30,24 @@ import {
   buildRetrospectAnnotations,
 } from '../../../lib/mrRetrospect';
 import { rescorePathDays } from '../../../lib/mrPathRescore.js';
-import { buildAccuracyLeaderboard, MR02_ID } from '../../../lib/mrModels/index.js';
+import {
+  ACCURACY_LENS,
+  aggregateAccuracyBySegment,
+  buildAccuracyLeaderboard,
+  buildGroupModelAccuracyRows,
+  deriveAccuracySegmentAttrs,
+  MR02_ID,
+} from '../../../lib/mrModels/index.js';
 import {
   enrichSailSeriesForMr02,
   enrichSeriesWithMr02Peers,
 } from '../../../services/data/mr02PeerPriorService.js';
+import { resolveSourceMrPathEmptyState } from '../../../lib/sourceMrPathEmpty';
 import PanelDataState from '../../shared/PanelDataState';
 import MrRetrospectPresenter from './MrRetrospectPresenter';
 
 const COMPONENT = 'MrRetrospect';
-const SAIL_SERIES_LIMIT = 25;
+const SAIL_SERIES_LIMIT = 40;
 
 const isActiveForwardGroup = (row) => row && !row.cancelled;
 
@@ -141,6 +150,8 @@ const MrRetrospectContainer = ({ panelInstanceId, panelComponentId }) => {
   const [groupSeries, setGroupSeries] = useState(null);
   const [sailSeriesList, setSailSeriesList] = useState([]);
   const [seriesLoading, setSeriesLoading] = useState(false);
+  const [accuracyLens, setAccuracyLens] = useState(ACCURACY_LENS.FAR_120);
+  const [segmentKey, setSegmentKey] = useState('sizeBand');
   const { isPaused, shouldSkipRefresh, fetchGraphql, onResumeFetch } = usePanelTrackedFetch(
     panelInstanceId,
     panelComponentId
@@ -330,6 +341,7 @@ const MrRetrospectContainer = ({ panelInstanceId, panelComponentId }) => {
       setLocalTo('');
     };
     const onGroupSelect = (event) => {
+      if (!shouldFollowGroupSelect(event?.detail)) return;
       const groupId = extractGroupIdFromEvent(event?.detail);
       if (!groupId) return;
       setScopeMode('group');
@@ -415,8 +427,54 @@ const MrRetrospectContainer = ({ panelInstanceId, panelComponentId }) => {
         })),
       };
     });
-    return buildAccuracyLeaderboard(series);
-  }, [overlayModelIds, retrospectByModel]);
+    return buildAccuracyLeaderboard(series, undefined, { lens: accuracyLens });
+  }, [accuracyLens, overlayModelIds, retrospectByModel]);
+
+  const portfolioSegments = useMemo(() => {
+    if (scopeMode !== 'sail' || !sailSeriesList.length) return [];
+    const groupsForAccuracy = sailSeriesList.map((series, index) => {
+      const meta = forwardGroups.find((g) => String(g.groupId) === String(series.groupId)) || {};
+      const dayRequested = (series.days || [])
+        .map((day) => Number(day.requestedGuests))
+        .filter((n) => Number.isFinite(n))
+        .reduce((max, n) => Math.max(max, n), 0);
+      const models = {};
+      overlayModelIds.forEach((modelId) => {
+        const scoredList = scoredByModel[modelId];
+        const scored = Array.isArray(scoredList) ? scoredList[index] : null;
+        if (!scored) return;
+        const built = buildDtdSeries(scored);
+        models[modelId] = (built?.steps || []).map((step) => ({
+          dtd: step.dtd,
+          expected: step.taliaExpectedGuests,
+          outcomeNamed: step.outcomeNamed,
+        }));
+      });
+      return {
+        groupId: series.groupId,
+        segmentAttrs: deriveAccuracySegmentAttrs({
+          requestedGuests: dayRequested || meta.requestedGuests,
+          sailDateFrom: series.sailDateFrom || meta.sailDateFrom,
+          shipCode: meta.shipCode,
+          status: meta.currentStatus || meta.status,
+          product: meta.product,
+          market: meta.market,
+          groupType: meta.groupType,
+        }),
+        models,
+      };
+    });
+    const rows = buildGroupModelAccuracyRows(groupsForAccuracy);
+    return aggregateAccuracyBySegment(rows, { segmentKey, lens: accuracyLens });
+  }, [
+    accuracyLens,
+    forwardGroups,
+    overlayModelIds,
+    scopeMode,
+    scoredByModel,
+    sailSeriesList,
+    segmentKey,
+  ]);
 
   const annotations = useMemo(() => {
     if (scopeMode !== 'group') return [];
@@ -427,20 +485,35 @@ const MrRetrospectContainer = ({ panelInstanceId, panelComponentId }) => {
 
   useReportPanelLoading(panelInstanceId, panelComponentId, loading || seriesLoading);
 
+  const emptyState = useMemo(
+    () => resolveSourceMrPathEmptyState(path, {
+      shipCode: queryShip,
+      dateFrom: effectiveFrom || null,
+      dateTo: effectiveTo || null,
+    }),
+    [effectiveFrom, effectiveTo, path, queryShip]
+  );
+
   return (
     <PanelDataState
       loading={loading && !path}
       loadingMessage="Loading MR retrospect…"
       error={error}
       errorTitle="MR Retrospect is not available"
-      empty={!loading && !error && (!path || (path.unfilteredSailedCount ?? 0) === 0)}
-      emptyMessage="The source MR extract has not been synced yet."
+      empty={!loading && !error && emptyState.empty}
+      emptyTitle={emptyState.title}
+      emptyMessage={emptyState.message}
       onRetry={loadPath}
     >
       <MrRetrospectPresenter
         path={path}
         retrospect={retrospect}
         leaderboard={leaderboard}
+        portfolioSegments={portfolioSegments}
+        accuracyLens={accuracyLens}
+        onAccuracyLens={setAccuracyLens}
+        segmentKey={segmentKey}
+        onSegmentKey={setSegmentKey}
         compareModelIds={overlayModelIds}
         activeModelId={mrModelId}
         annotations={annotations}

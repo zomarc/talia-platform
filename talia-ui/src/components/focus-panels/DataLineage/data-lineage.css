@@ -212,6 +212,27 @@
   opacity: 0.85;
 }
 
+.dl-badge--modelling-critical {
+  border-color: color-mix(in srgb, var(--theme-danger, #c45c5c) 60%, var(--theme-border));
+  color: var(--theme-danger, #c45c5c);
+  background: color-mix(in srgb, var(--theme-danger, #c45c5c) 12%, transparent);
+}
+
+.dl-badge--modelling-high {
+  border-color: color-mix(in srgb, var(--theme-warning, #c9902e) 60%, var(--theme-border));
+  color: var(--theme-warning, #c9902e);
+  background: color-mix(in srgb, var(--theme-warning, #c9902e) 12%, transparent);
+}
+
+.dl-need-reason {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+  color: color-mix(in srgb, var(--theme-fg) 88%, var(--theme-text-muted));
+}
+
 .dl-cov--issue {
   color: var(--theme-warning, #c9902e);
   font-weight: 650;

@@ -211,9 +211,16 @@ export function filterRowsBySourceAndComponent(rows = [], {
   if (source) {
     next = next.filter((row) => {
       if (row.kind === 'table') return String(row.sourceLabel || '') === source;
-      if (row.kind === 'field') {
+      if (row.kind === 'field' || row.kind === 'have') {
         if (String(row.sourceLabel || '') === source) return true;
-        return (row.synapseSources || []).includes(source);
+        if ((row.synapseSources || []).includes(source)) return true;
+        return (row.candidates || []).some((c) => String(c.synapseSource || '') === source);
+      }
+      if (row.kind === 'need' || row.kind === 'diff') {
+        if ((row.preferredSources || []).includes(source)) return true;
+        if ((row.currentSources || []).includes(source)) return true;
+        return String(row.preferredSourcesLabel || '').includes(source)
+          || String(row.currentSourcesLabel || '').includes(source);
       }
       if (row.kind === 'component') {
         return (row.tables || []).some((t) => String(t.sourceLabel || '') === source);
@@ -232,11 +239,12 @@ export function filterRowsBySourceAndComponent(rows = [], {
           (c) => c.panelId === component || c.componentKey === component,
         );
       }
-      if (row.kind === 'field') {
+      if (row.kind === 'field' || row.kind === 'have' || row.kind === 'diff') {
         return (row.components || []).some(
           (c) => c.panelId === component || c.componentKey === component,
         );
       }
+      if (row.kind === 'need') return true;
       return false;
     });
   }

@@ -5,6 +5,8 @@
  * Generated: 2026-11-18T18:47:36.665Z
  */
 
+export const DATA_LINEAGE_CATALOG_GENERATED_AT = "2026-11-18T18:47:36.665Z";
+
 export const DATA_LINEAGE_PANEL_TABLES = {
   "Agency": [
     "agency",

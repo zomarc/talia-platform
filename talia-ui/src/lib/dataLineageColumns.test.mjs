@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  buildColumnTableCandidates,
   groupColumnsByTable,
   normalizeFieldKey,
 } from './dataLineageColumns.js';
@@ -39,4 +40,16 @@ test('groupColumnsByTable attributes UI fields to Synapse-backed tables', () => 
   assert.ok(master.columns.some((c) => c.name === 'sail_code'));
   assert.ok(agency.columns.some((c) => c.name === 'agency_id'));
   assert.ok(result.unmapped.some((c) => c.name === 'actual_booked_pct'));
+});
+
+test('buildColumnTableCandidates retains multi-table Have options', () => {
+  const index = buildColumnTableCandidates({
+    panelTables: ['reservation', 'sw_etl_group'],
+    syncTableColumns: {
+      reservation: ['group_id'],
+      sw_etl_group: ['group_id'],
+    },
+  });
+  const hits = index.get('group_id') || [];
+  assert.equal(hits.length, 2);
 });

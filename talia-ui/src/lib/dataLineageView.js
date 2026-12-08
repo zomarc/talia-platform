@@ -5,7 +5,11 @@
  * etl_table_parameters is only a secondary Seaware/original reference.
  */
 
-import { buildColumnTableIndex, groupColumnsByTable, normalizeFieldKey } from './dataLineageColumns.js';
+import {
+  buildColumnTableCandidates,
+  groupColumnsByTable,
+  normalizeFieldKey,
+} from './dataLineageColumns.js';
 
 export const RECENCY_OPTIONS = Object.freeze([
   { id: '7d', label: '7 days', sinceMinutes: 7 * 24 * 60 },
@@ -391,25 +395,33 @@ export function buildFieldOrientationRows({
       ...Object.keys(syncTableColumns || {}),
     ]),
   ];
-  const columnIndex = buildColumnTableIndex({
+  const columnCandidates = buildColumnTableCandidates({
     panelTables: allTables,
     panelTableColumns: syncTableColumns,
     syncTableColumns,
   });
 
-  // Also prefer panel-fetch columns in the index for better attribution.
+  // Merge panel-fetch columns as additional candidates (do not overwrite).
   (panelCatalog || []).forEach((panel) => {
     const declared = panelTableColumns?.[panel.componentKey]
       || panelTableColumns?.[panel.panelId]
       || {};
     const tables = Object.keys(declared);
-    const fetchIndex = buildColumnTableIndex({
+    const fetchIndex = buildColumnTableCandidates({
       panelTables: tables,
       panelTableColumns: declared,
       syncTableColumns: {},
     });
-    fetchIndex.forEach((hit, key) => {
-      columnIndex.set(key, hit);
+    fetchIndex.forEach((hits, key) => {
+      const existing = columnCandidates.get(key) || [];
+      const seen = new Set(existing.map((h) => `${h.table}|${h.source}`));
+      hits.forEach((hit) => {
+        const id = `${hit.table}|${hit.source}`;
+        if (seen.has(id)) return;
+        seen.add(id);
+        existing.push(hit);
+      });
+      columnCandidates.set(key, existing);
     });
   });
 
@@ -436,25 +448,34 @@ export function buildFieldOrientationRows({
     components.sort((a, b) => b.openCount - a.openCount || String(a.title).localeCompare(String(b.title)));
 
     const norm = normalizeFieldKey(entry.field);
-    const hit = columnIndex.get(norm);
+    const hits = columnCandidates.get(norm) || [];
     const taliaTables = [];
     const synapseSources = [];
+    const candidates = [];
     let sourceLabel = '—';
     let provenance = 'unmapped';
 
-    if (hit?.table) {
-      taliaTables.push(hit.table);
+    hits.forEach((hit) => {
+      if (!hit?.table) return;
+      if (!taliaTables.includes(hit.table)) taliaTables.push(hit.table);
       const edge = tableByTarget.get(String(hit.table).toLowerCase());
       const synapse = edge?.synapseSource || edge?.sourceLabel || null;
-      if (synapse) {
-        synapseSources.push(synapse);
-        sourceLabel = synapse;
-      } else {
-        sourceLabel = hit.table;
-      }
-      if (hit.source === 'panel-fetch') provenance = 'fetch';
-      else if (hit.source === 'sync-config') provenance = 'sync';
-      else provenance = hit.source || 'sync';
+      if (synapse && !synapseSources.includes(synapse)) synapseSources.push(synapse);
+      candidates.push({
+        table: hit.table,
+        column: hit.column,
+        source: hit.source,
+        synapseSource: synapse,
+      });
+    });
+
+    if (candidates.length) {
+      sourceLabel = synapseSources.join(', ') || taliaTables.join(', ');
+      const primary = candidates[0];
+      if (primary.source === 'panel-fetch') provenance = 'fetch';
+      else if (primary.source === 'sync-config') provenance = 'sync';
+      else provenance = primary.source || 'sync';
+      if (candidates.length > 1) provenance = `multi (${candidates.length})`;
     } else if (entry.provenances.has('tabulator')) {
       provenance = 'tabulator';
     } else if (entry.provenances.has('override')) {
@@ -463,9 +484,10 @@ export function buildFieldOrientationRows({
       provenance = 'fetch';
     }
 
-    // Prefer explicit provenance tags when table attribution exists.
-    if (hit && entry.provenances.has('tabulator')) provenance = 'tabulator';
-    if (hit && entry.provenances.has('override') && provenance !== 'tabulator') provenance = 'override';
+    if (candidates.length && entry.provenances.has('tabulator')) provenance = 'tabulator';
+    if (candidates.length && entry.provenances.has('override') && !String(provenance).startsWith('multi')) {
+      provenance = 'override';
+    }
 
     const label = fieldLabels?.[entry.field]?.long
       || fieldLabels?.[entry.field]?.short
@@ -479,6 +501,7 @@ export function buildFieldOrientationRows({
       title: label || entry.field,
       taliaTables,
       synapseSources,
+      candidates,
       sourceLabel,
       provenance,
       components,
@@ -689,22 +712,31 @@ export function buildSelectionDetail({
     };
   }
 
-  if (selection.kind === 'field') {
-    const tables = (selection.taliaTables || []).map((taliaTable) => {
-      const meta = tableSourcesMap?.[taliaTable]
-        || tableSourcesMap?.[String(taliaTable).toLowerCase()]
-        || {};
-      return {
-        taliaTable,
-        sourceLabel: selection.synapseSources?.[0] || meta.source || '—',
-      };
-    });
+  if (selection.kind === 'field' || selection.kind === 'have') {
+    const candidateLineage = (selection.candidates || []).map((c) => ({
+      taliaTable: c.table || '—',
+      sourceLabel: c.synapseSource || '—',
+    }));
+    const tables = candidateLineage.length
+      ? candidateLineage
+      : (selection.taliaTables || []).map((taliaTable, idx) => {
+        const meta = tableSourcesMap?.[taliaTable]
+          || tableSourcesMap?.[String(taliaTable).toLowerCase()]
+          || {};
+        return {
+          taliaTable,
+          sourceLabel: selection.synapseSources?.[idx] || selection.synapseSources?.[0] || meta.source || '—',
+        };
+      });
     const lineage = tables.length
       ? tables
       : [{ taliaTable: '—', sourceLabel: selection.sourceLabel || '—' }];
+    const multiNote = (selection.candidates || []).length > 1
+      ? `Multiple Have candidates (${selection.candidates.length}): prefer a single verified Synapse source.`
+      : null;
 
     return {
-      kind: 'field',
+      kind: selection.kind,
       title: selection.label || selection.field,
       subtitle: selection.field,
       summary: [
@@ -713,18 +745,110 @@ export function buildSelectionDetail({
         { label: 'Last refresh', value: formatWhenIso(selection.lastAt) },
         { label: 'Source', value: selection.sourceLabel || '—' },
         { label: 'Provenance', value: selection.provenance || '—' },
-      ],
+        selection.candidates?.length
+          ? { label: 'Candidates', value: String(selection.candidates.length) }
+          : null,
+      ].filter(Boolean),
       notes: [
+        multiNote,
         selection.tableNames && selection.tableNames !== '—'
           ? `Talia table(s): ${selection.tableNames}`
-          : 'No Talia table column matched — presenter / computed or unmapped.',
-      ],
+          : 'No Talia table column matched — presenter / computed or unmapped. Client action: provide a verified source column, or confirm this is Talia-computed only.',
+      ].filter(Boolean),
       lineage,
       columnGroups: [],
       unmappedColumns: [],
       columns: [],
       consumers: selection.components || [],
       tables: lineage,
+    };
+  }
+
+  if (selection.kind === 'need') {
+    return {
+      kind: 'need',
+      title: selection.field || selection.title,
+      subtitle: selection.conceptId,
+      summary: [
+        { label: 'Reason', value: selection.reason || '—' },
+        { label: 'Frequency', value: selection.frequencyLabel || selection.frequency || '—' },
+        { label: 'Frequency notes', value: selection.frequencyNotes || '—' },
+        { label: 'Modelling priority', value: selection.modellingPriorityLabel || selection.modellingPriority || '—' },
+        { label: 'Accuracy need', value: selection.accuracyNeedLabel || selection.accuracyNeed || '—' },
+        { label: 'Domain', value: selection.domain || '—' },
+        { label: 'Required', value: selection.required === false ? 'No' : 'Yes' },
+        { label: 'Preferred source', value: selection.preferredSourcesLabel || '—' },
+        { label: 'Grain', value: selection.grain || '—' },
+        { label: 'Temporal', value: selection.temporalLabel || 'Current' },
+        { label: 'Point-in-time needed', value: selection.needsPointInTime ? 'Yes' : 'No' },
+        { label: 'Point-in-time source', value: selection.pointInTimeSourceLabel || '—' },
+        { label: 'As-of / event key', value: selection.pointInTimeKeyLabel || '—' },
+      ],
+      notes: [
+        selection.aliasesLabel && selection.aliasesLabel !== '—'
+          ? `Aliases: ${selection.aliasesLabel}`
+          : null,
+        selection.notes || null,
+        'Need is the client data-access recommendation (item, frequency, reason, modelling priority). Prefer one validated Synapse source per concept. Point-in-time source is the history/snapshot feed when as-of values are required. Component usage is out of scope here — use Diff for remapping.',
+      ].filter(Boolean),
+      lineage: (selection.preferredTables || []).map((taliaTable, idx) => ({
+        taliaTable,
+        sourceLabel: (selection.preferredSources || [])[idx]
+          || (selection.preferredSources || [])[0]
+          || '—',
+      })),
+      columnGroups: [],
+      unmappedColumns: [],
+      columns: [],
+      consumers: [],
+      tables: (selection.preferredTables || []).map((taliaTable) => ({
+        taliaTable,
+        sourceLabel: (selection.preferredSources || [])[0] || '—',
+      })),
+    };
+  }
+
+  if (selection.kind === 'diff') {
+    return {
+      kind: 'diff',
+      title: selection.field || selection.title,
+      subtitle: `${selection.statusLabel || selection.status} · ${selection.conceptId}`,
+      summary: [
+        { label: 'Status', value: selection.statusLabel || selection.status || '—' },
+        { label: 'Preferred', value: selection.preferredSourcesLabel || '—' },
+        { label: 'Current', value: selection.currentSourcesLabel || '—' },
+        { label: 'Matched fields', value: selection.matchedFieldsLabel || '—' },
+        { label: 'Temporal', value: selection.temporalLabel || 'Current' },
+        { label: 'Point-in-time needed', value: selection.needsPointInTime ? 'Yes' : 'No' },
+        { label: 'Point-in-time source', value: selection.pointInTimeSourceLabel || '—' },
+        { label: 'As-of / event key', value: selection.pointInTimeKeyLabel || '—' },
+        { label: 'Key panels', value: String(selection.componentCount || 0) },
+      ],
+      notes: [
+        selection.action || null,
+        selection.grain ? `Grain: ${selection.grain}` : null,
+        selection.aliasesLabel && selection.aliasesLabel !== '—'
+          ? `Aliases: ${selection.aliasesLabel}`
+          : null,
+        selection.notes || null,
+      ].filter(Boolean),
+      lineage: (selection.candidates || []).length
+        ? selection.candidates.map((c) => ({
+          taliaTable: c.table || '—',
+          sourceLabel: c.synapseSource || c.field || '—',
+        }))
+        : [{
+          taliaTable: (selection.preferredTables || [])[0] || '—',
+          sourceLabel: (selection.preferredSources || [])[0] || '—',
+        }],
+      columnGroups: [],
+      unmappedColumns: [],
+      columns: [],
+      consumers: selection.components || [],
+      tables: (selection.currentTables || selection.preferredTables || []).map((taliaTable) => ({
+        taliaTable,
+        sourceLabel: selection.currentSourcesLabel || selection.preferredSourcesLabel || '—',
+      })),
     };
   }
 

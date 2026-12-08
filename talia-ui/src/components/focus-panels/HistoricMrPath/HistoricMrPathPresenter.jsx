@@ -15,7 +15,7 @@ import {
 } from '../../../lib/chartConfig';
 import { formatDayMonYear, formatMonYear } from '../../../lib/dateFormat';
 import { PLANNING_ASSUMPTION, planningValue } from '../../../lib/historicMrPath';
-import { getMrRoleColor } from '../../../lib/mrModels/index.js';
+import { getMrRoleColor } from '../../../lib/mrModels/display.js';
 import { rescorePathDays, rescorePathPayload } from '../../../lib/mrPathRescore.js';
 import { registerPanelDataExport } from '../../../lib/panelDataExport';
 import { buildHistoricMrPathExport } from '../../../lib/historicMrPathPrint';

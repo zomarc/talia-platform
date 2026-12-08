@@ -14,7 +14,7 @@ import {
   getChartOptions,
 } from '../../../lib/chartConfig';
 import { formatDayMonYear, formatMonYear } from '../../../lib/dateFormat';
-import { getMrRoleColor } from '../../../lib/mrModels/index.js';
+import { getMrRoleColor } from '../../../lib/mrModels/display.js';
 import { registerPanelDataExport } from '../../../lib/panelDataExport';
 import { buildSourceMrReviewExport } from '../../../lib/sourceMrReviewPrint';
 import { captureSourceMrPrintCharts } from '../../../lib/sourceMrReviewPrintCharts';

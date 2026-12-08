@@ -10,7 +10,7 @@ import {
   getChartColors,
   getChartOptions,
 } from '../../../lib/chartConfig';
-import { getMrRoleColor } from '../../../lib/mrModels/index.js';
+import { getMrRoleColor } from '../../../lib/mrModels/display.js';
 import { formatMrPctPrecise } from '../GroupsExplorer/groupsMaterialisation';
 import { registerPanelDataExport } from '../../../lib/panelDataExport';
 import { TALIA_MR_ISSUES, TALIA_MR_LEAD, TALIA_MR_SOURCES } from '../../../lib/taliaMrMethod';

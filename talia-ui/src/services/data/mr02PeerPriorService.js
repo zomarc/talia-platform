@@ -14,6 +14,7 @@ import {
   attachPeerPriorsToDays,
   observationFromHistoricHold,
   mergeMr02Params,
+  excludeOutlierRows,
 } from '../../lib/mrModels/index.js';
 import { asOfAtDtd as asOfHold } from '../../lib/mrRetrospect.js';
 import { DEFAULT_DTD_STEPS } from '../../lib/dtdHorizon.js';
@@ -65,7 +66,14 @@ export function peerHoldsAtDtd(seriesList = [], dtd, opts = {}) {
 export function enrichSeriesWithMr02Peers(series, siblingSeries = [], params = {}) {
   if (!series) return null;
   const siblings = (siblingSeries || []).filter(Boolean);
-  const all = siblings.length ? siblings : [series];
+  let all = siblings.length ? siblings : [series];
+  // Optional IQR-outlier strip (MR04 / Views → Exclude outliers).
+  if (params.excludeOutliers !== false && params.outlierGroupIds) {
+    all = excludeOutlierRows(all, params.outlierGroupIds);
+    if (!all.some((s) => String(s.groupId || s.group_id) === String(series.groupId || series.group_id))) {
+      all = [series, ...all];
+    }
+  }
   const dtds = new Set();
   (series.days || []).forEach((day) => {
     const dtd = Number(day.holdDtd ?? day.dtd);

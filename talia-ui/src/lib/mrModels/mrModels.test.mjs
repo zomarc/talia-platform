@@ -7,9 +7,12 @@ import {
   MR00_ID,
   MR01_ID,
   MR02_ID,
+  MR03_ID,
+  MR04_ID,
   SR00_ID,
   mergeMr01Params,
   MR01_PRESETS,
+  modelNeedsPeerPrior,
   pathError,
   farPathError,
   earliestAccurateDtd,
@@ -21,11 +24,22 @@ import {
   deriveAccuracySegmentAttrs,
   compareModelsOnGroups,
 } from './index.js';
-import { scoreTaliaHold } from '../../components/focus-panels/GroupsExplorer/groupsMaterialisation.js';
+import {
+  explainTaliaMaterialisation,
+  scoreTaliaHold,
+} from '../../components/focus-panels/GroupsExplorer/groupsMaterialisation.js';
 
-test('listMrModels returns MR00, MR01, MR02, SR00', () => {
+test('listMrModels returns MR00, MR01, MR02, MR03, MR04, SR00', () => {
   const ids = listMrModels().map((m) => m.id);
-  assert.deepEqual(ids, [MR00_ID, MR01_ID, MR02_ID, SR00_ID]);
+  assert.deepEqual(ids, [MR00_ID, MR01_ID, MR02_ID, MR03_ID, MR04_ID, SR00_ID]);
+});
+
+test('modelNeedsPeerPrior is true for MR02, MR03, and MR04', () => {
+  assert.equal(modelNeedsPeerPrior(MR02_ID), true);
+  assert.equal(modelNeedsPeerPrior(MR03_ID), true);
+  assert.equal(modelNeedsPeerPrior(MR04_ID), true);
+  assert.equal(modelNeedsPeerPrior(MR01_ID), false);
+  assert.equal(modelNeedsPeerPrior(MR00_ID), false);
 });
 
 test('MR00 is flat 50% of requested', () => {
@@ -82,7 +96,7 @@ test('MR01 no-nudge preset ignores source', () => {
 });
 
 test('cancels zero all models', () => {
-  for (const id of [MR00_ID, MR01_ID, MR02_ID, SR00_ID]) {
+  for (const id of [MR00_ID, MR01_ID, MR02_ID, MR03_ID, MR04_ID, SR00_ID]) {
     const scored = scoreWithModel(id, {
       status: 'CX',
       requested: 50,
@@ -108,6 +122,66 @@ test('MR02 uses peer prior instead of flat 50%', () => {
   assert.equal(scored.rate, 0.65);
   assert.equal(scored.expectedGuests, 65);
   assert.notEqual(scored.rate, 0.5);
+});
+
+test('MR03 injects peer prior into MR01 in-season steps', () => {
+  const hold = {
+    status: 'BK',
+    requested: 40,
+    named: 10,
+    probability: 0.6,
+    peerPrior: 0.7,
+    peerMatchLevel: 2,
+    peerSampleSize: 8,
+  };
+  const hybrid = scoreWithModel(MR03_ID, hold);
+  const mr01WithPrior = scoreWithModel(MR01_ID, hold, mergeMr01Params({ prior: 0.7 }));
+  const flatMr01 = scoreWithModel(MR01_ID, hold);
+
+  assert.equal(hybrid.modelId, MR03_ID);
+  assert.equal(hybrid.priorRate, 0.7);
+  assert.equal(hybrid.rate, mr01WithPrior.rate);
+  assert.equal(hybrid.expectedGuests, mr01WithPrior.expectedGuests);
+  assert.notEqual(hybrid.rate, flatMr01.rate);
+  assert.ok(hybrid.steps.some((s) => s.id === 'peer-prior'));
+  assert.equal(hybrid.peer?.matchLevel, 2);
+  assert.equal(hybrid.peer?.sampleSize, 8);
+});
+
+test('MR03 without peers falls back like MR01 default prior', () => {
+  const hold = {
+    status: 'OF',
+    requested: 20,
+    named: 0,
+    probability: 0.9,
+  };
+  const hybrid = scoreWithModel(MR03_ID, hold);
+  const mr01 = scoreWithModel(MR01_ID, hold);
+  assert.equal(hybrid.priorRate, 0.5);
+  assert.equal(hybrid.rate, mr01.rate);
+  assert.ok(hybrid.steps.some((s) => s.id === 'peer-prior-fallback'));
+  assert.equal(hybrid.peer?.insufficient, true);
+});
+
+test('MR03 still applies offer cut after peer prior', () => {
+  const explained = explainTaliaMaterialisation({
+    requestedPax: 100,
+    reservedPax: 0,
+    sourceMr: null,
+    hasNamedBooked: false,
+    offerHeavy: true,
+    prior: 0.8,
+    useSourceNudge: false,
+  });
+  const hybrid = scoreWithModel(MR03_ID, {
+    status: 'OF',
+    requested: 100,
+    named: 0,
+    probability: null,
+    peerPrior: 0.8,
+  }, { useSourceNudge: false });
+  assert.ok(Math.abs(hybrid.rate - explained.talia_mr) < 1e-9);
+  assert.ok(hybrid.rate < 0.8);
 });
 
 test('pathError and earliestAccurateDtd', () => {

@@ -2,7 +2,16 @@
  * MR02 backtest harness — sweep min-sample / recency and compare path error vs peers.
  */
 
-import { scoreWithModel, MR00_ID, MR01_ID, MR02_ID, SR00_ID } from './registry.js';
+import {
+  scoreWithModel,
+  MR00_ID,
+  MR01_ID,
+  MR02_ID,
+  MR03_ID,
+  MR04_ID,
+  SR00_ID,
+  modelNeedsPeerPrior,
+} from './registry.js';
 import {
   ACCURACY_LENS,
   aggregateAccuracyBySegment,
@@ -15,13 +24,29 @@ import {
 } from './accuracy.js';
 import { peerPriorForHold } from './mr02PeerPool.js';
 import { mergeMr02Params } from './mr02Params.js';
+import { mergeMr03Params } from './mr03Params.js';
+import { mergeMr04Params } from './mr04Params.js';
+import { excludeOutlierRows } from './mrOutliers.js';
 
 /**
- * Score one as-of hold under MR02 with peer resolution from historic holds.
+ * Score one as-of hold with peer resolution (MR02 / MR03 / MR04).
+ * @param {object} hold
+ * @param {object[]} historicHolds
+ * @param {object} [params]
+ * @param {string} [modelId=MR02]
  */
-export function scoreHoldWithPeers(hold, historicHolds, params = {}) {
-  const resolved = peerPriorForHold(hold, historicHolds, params);
-  return scoreWithModel(MR02_ID, {
+export function scoreHoldWithPeers(hold, historicHolds, params = {}, modelId = MR02_ID) {
+  const id = String(modelId || MR02_ID).trim().toUpperCase();
+  const outlierIds = hold.outlierGroupIds || params.outlierGroupIds || null;
+  const exclude = id === MR04_ID && params.excludeOutliers !== false;
+  const peerUniverse = exclude && outlierIds
+    ? excludeOutlierRows(historicHolds || [], outlierIds)
+    : (historicHolds || []);
+  const droppedPeerCount = exclude && outlierIds
+    ? Math.max(0, (historicHolds || []).length - peerUniverse.length)
+    : 0;
+  const resolved = peerPriorForHold(hold, peerUniverse, params);
+  return scoreWithModel(id, {
     status: hold.status,
     requested: hold.requestedGuests ?? hold.requested,
     named: hold.namedGuests ?? hold.named,
@@ -38,21 +63,51 @@ export function scoreHoldWithPeers(hold, historicHolds, params = {}) {
     peerMatchLabel: resolved.matchLabel,
     peerReasons: resolved.reasons,
     peerIds: resolved.peerIds,
-  }, params);
+    outlierGroupIds: outlierIds,
+    // Already cleaned upstream — avoid double-clear of peerPrior in MR04.
+    droppedPeerCount,
+  }, {
+    ...params,
+    ...(exclude ? { excludeOutliers: false } : {}),
+    ...(exclude ? { _outliersPreFiltered: true, _droppedPeerCount: droppedPeerCount } : {}),
+  });
 }
+
+const paramsForModel = (modelId, options = {}) => {
+  const id = String(modelId || '').trim().toUpperCase();
+  if (id === MR04_ID) {
+    return mergeMr04Params({
+      ...(options.mr01Params || {}),
+      ...(options.mr02Params || {}),
+      ...(options.mr03Params || {}),
+      ...(options.mr04Params || {}),
+      ...(options.excludeOutliers === false ? { excludeOutliers: false } : {}),
+      ...(options.excludeOutliers === true ? { excludeOutliers: true } : {}),
+    });
+  }
+  if (id === MR03_ID) {
+    return mergeMr03Params({
+      ...(options.mr01Params || {}),
+      ...(options.mr02Params || {}),
+      ...(options.mr03Params || {}),
+    });
+  }
+  if (id === MR02_ID) return mergeMr02Params(options.mr02Params || {});
+  return options.mr01Params || {};
+};
 
 /**
  * Build DTD accuracy points for a group path under a model.
  * @param {object[]} holds chronological or DTD-tagged holds with outcomeNamed
  * @param {string} modelId
  * @param {object} [params]
- * @param {object[]} [historicHolds] for MR02
+ * @param {object[]} [historicHolds] for peer models
  */
 export function buildModelPathPoints(holds, modelId, params = {}, historicHolds = []) {
   return (holds || []).map((hold) => {
     let scored;
-    if (modelId === MR02_ID) {
-      scored = scoreHoldWithPeers(hold, historicHolds, params);
+    if (modelNeedsPeerPrior(modelId)) {
+      scored = scoreHoldWithPeers(hold, historicHolds, params, modelId);
     } else {
       scored = scoreWithModel(modelId, {
         status: hold.status,
@@ -74,16 +129,15 @@ export function buildModelPathPoints(holds, modelId, params = {}, historicHolds 
 }
 
 /**
- * Compare MR00 / MR01 / MR02 / SR00 on one group window.
+ * Compare models on one group window.
  */
 export function compareModelsOnHolds(holds, historicHolds = [], options = {}) {
-  const mr02Params = mergeMr02Params(options.mr02Params || {});
-  const ids = options.modelIds || [MR00_ID, MR01_ID, MR02_ID, SR00_ID];
+  const ids = options.modelIds || [MR00_ID, MR01_ID, MR02_ID, MR03_ID, MR04_ID, SR00_ID];
   return ids.map((modelId) => {
     const points = buildModelPathPoints(
       holds,
       modelId,
-      modelId === MR02_ID ? mr02Params : (options.mr01Params || {}),
+      paramsForModel(modelId, options),
       historicHolds
     );
     return {
@@ -144,8 +198,7 @@ export function sweepMr02Recency(holds, historicHolds, weightSets = [
  * @param {{ modelIds?: string[], mr01Params?: object, mr02Params?: object, segmentKey?: string, lens?: string }} [options]
  */
 export function compareModelsOnGroups(groups = [], historicHolds = [], options = {}) {
-  const mr02Params = mergeMr02Params(options.mr02Params || {});
-  const ids = options.modelIds || [MR00_ID, MR01_ID, MR02_ID, SR00_ID];
+  const ids = options.modelIds || [MR00_ID, MR01_ID, MR02_ID, MR03_ID, MR04_ID, SR00_ID];
   const lens = options.lens || ACCURACY_LENS.FAR_120;
   const segmentKey = options.segmentKey || 'sizeBand';
 
@@ -157,7 +210,7 @@ export function compareModelsOnGroups(groups = [], historicHolds = [], options =
       models[modelId] = buildModelPathPoints(
         holds,
         modelId,
-        modelId === MR02_ID ? mr02Params : (options.mr01Params || {}),
+        paramsForModel(modelId, options),
         historicHolds
       );
     });

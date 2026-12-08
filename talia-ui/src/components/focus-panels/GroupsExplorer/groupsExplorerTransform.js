@@ -151,11 +151,28 @@ export const buildGroupsExplorerRows = (reservationRows = [], options = {}) => {
     const modelId = options.modelId || DEFAULT_MR_MODEL_ID;
     const status = bucket.offer_pax > reservedPax ? 'OF' : (reservedPax > 0 ? 'BK' : 'OF');
     const agency = bucket.agency_id ? agenciesById.get(String(bucket.agency_id)) : null;
-    const scoreParams = modelId === 'MR02'
-      ? (options.mr02Params || {})
-      : (options.mr01Params || {
-        useSourceNudge: options.useSourceNudge !== false,
-      });
+    const scoreParams = modelId === 'MR04'
+      ? {
+        ...(options.mr01Params || {}),
+        ...(options.mr02Params || {}),
+        ...(options.mr03Params || {}),
+        ...(options.mr04Params || {}),
+        ...(options.useSourceNudge === false ? { useSourceNudge: false } : {}),
+        ...(options.excludeOutliers === false ? { excludeOutliers: false } : {}),
+        ...(options.excludeOutliers === true ? { excludeOutliers: true } : {}),
+      }
+      : modelId === 'MR03'
+        ? {
+          ...(options.mr01Params || {}),
+          ...(options.mr02Params || {}),
+          ...(options.mr03Params || {}),
+          ...(options.useSourceNudge === false ? { useSourceNudge: false } : {}),
+        }
+        : modelId === 'MR02'
+          ? (options.mr02Params || {})
+          : (options.mr01Params || {
+            useSourceNudge: options.useSourceNudge !== false,
+          });
     const scored = scoreWithModel(modelId, {
       status,
       requested: requestedPax,
@@ -224,7 +241,7 @@ export const buildGroupsExplorerRows = (reservationRows = [], options = {}) => {
       mr_peer_level: mr.peer?.matchLevel ?? null,
       mr_peer_sample: mr.peer?.sampleSize ?? null,
       mr_peer_label: mr.peer?.matchLabel ?? null,
-      mr_review_priority: modelId === 'MR02'
+      mr_review_priority: (modelId === 'MR02' || modelId === 'MR03' || modelId === 'MR04')
         ? assessReviewPriority({
           recommendedRate: mr.talia_mr,
           sourceRate: mr.source_mr,

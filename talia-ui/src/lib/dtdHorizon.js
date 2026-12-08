@@ -7,6 +7,10 @@
  *
  * Chart axes: when the plotted DTD range is more than 90 days, show weeks
  * before departure instead of days (framework-wide).
+ *
+ * Direction (visual): departure / “today” on the **left**, far lead time on the
+ * **right** — matches Retrospect category steps (descending DTDs + reverse) and
+ * linear DTD charts with `DTD_LINEAR_AXIS_REVERSE = false`.
  */
 
 /** ~3 calendar years. */
@@ -14,6 +18,16 @@ export const DTD_HORIZON_DAYS = 1095;
 
 /** Axis switches from days → weeks when (max − min) DTD exceeds this. */
 export const DTD_WEEK_AXIS_THRESHOLD = 90;
+
+/**
+ * Chart.js `scales.x.reverse` for **linear** DTD (days-before-departure) axes.
+ * `false` → 0 (departure) on the left. Category Retrospect axes keep
+ * `reverse: true` because their labels are sorted descending DTD.
+ */
+export const DTD_LINEAR_AXIS_REVERSE = false;
+
+/** Log scales cannot plot 0; map departure to this floor and label it "0". */
+export const DTD_LOG_AXIS_FLOOR = 1;
 
 /**
  * Descending checkpoint ladder for Retrospect, Peer Match, and peer-prior.

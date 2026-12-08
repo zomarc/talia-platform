@@ -25,19 +25,28 @@ export const VIEW_SOURCE_NUDGE = {
   type: 'boolean',
   default: true,
 };
-/** Active MR model for scoring panels (MR00 / MR01 / MR02 / SR00). */
+/** Active MR model for scoring panels (MR00 / MR01 / MR02 / MR03 / MR04 / SR00). */
 export const VIEW_MR_MODEL = {
   id: 'mrModel',
   label: 'MR model',
   type: 'choice',
-  choices: ['MR00', 'MR01', 'MR02', 'SR00'],
+  choices: ['MR00', 'MR01', 'MR02', 'MR03', 'MR04', 'SR00'],
   default: 'MR01',
   choiceLabels: {
     MR00: 'MR00 · Flat 50%',
     MR01: 'MR01 · Talia',
     MR02: 'MR02 · Peer prior',
+    MR03: 'MR03 · Peer + in-season',
+    MR04: 'MR04 · Robust peers',
     SR00: 'SR00 · Source rate',
   },
+};
+/** Exclude IQR-outlier groups from peer pools / far-horizon accuracy (MR04 + accuracy panels). */
+export const VIEW_EXCLUDE_MR_OUTLIERS = {
+  id: 'excludeMrOutliers',
+  label: 'Exclude outliers',
+  type: 'boolean',
+  default: true,
 };
 /** MR01 parameter preset (only applies when MR model is MR01). */
 export const VIEW_MR01_PRESET = {
@@ -54,19 +63,21 @@ export const VIEW_MR01_PRESET = {
 };
 /**
  * Retrospect compare: which models to overlay.
- * Default all four reference models (includes MR02 peer prior).
+ * Default all reference models (includes MR02 peer prior + MR03 hybrid).
  */
 export const VIEW_MR_COMPARE = {
   id: 'mrCompare',
   label: 'Compare models',
   type: 'choice',
-  choices: ['all', 'MR01', 'MR00+MR01', 'MR01+MR02', 'MR01+SR00'],
+  choices: ['all', 'MR01', 'MR00+MR01', 'MR01+MR02', 'MR01+MR03', 'MR01+MR04', 'MR01+SR00'],
   default: 'all',
   choiceLabels: {
-    all: 'MR00 + MR01 + MR02 + SR00',
+    all: 'MR00 + MR01 + MR02 + MR03 + MR04 + SR00',
     MR01: 'MR01 only',
     'MR00+MR01': 'MR00 + MR01',
     'MR01+MR02': 'MR01 + MR02',
+    'MR01+MR03': 'MR01 + MR03',
+    'MR01+MR04': 'MR01 + MR04',
     'MR01+SR00': 'MR01 + SR00',
   },
 };
@@ -312,6 +323,7 @@ const VIEW_MENU_ORDER = [
   'snapshot',
   'graph',
   'details',
+  'excludeMrOutliers',
   'tableFit',
   'userGuide',
   'provenance',
@@ -561,6 +573,21 @@ export const DEFAULT_COMPONENT_OPTIONS = {
       VIEW_GRAPH,
       VIEW_DETAILS,
       VIEW_FILTERS,
+      VIEW_EXCLUDE_MR_OUTLIERS,
+      VIEW_TOOLTIP,
+      VIEW_LEGENDS,
+      VIEW_AXIS_LABELS,
+      VIEW_PROVENANCE,
+    ],
+    operations: [],
+  },
+  'mr-lead-time-accuracy': {
+    views: [
+      VIEW_SNAPSHOT,
+      VIEW_GRAPH,
+      VIEW_DETAILS,
+      VIEW_FILTERS,
+      VIEW_EXCLUDE_MR_OUTLIERS,
       VIEW_TOOLTIP,
       VIEW_LEGENDS,
       VIEW_AXIS_LABELS,

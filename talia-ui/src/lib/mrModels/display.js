@@ -9,7 +9,7 @@ import {
   PRINT_SOURCE,
   PRINT_TALIA,
 } from '../printChartCapture.js';
-import { MR00_ID, MR01_ID, MR02_ID, SR00_ID } from './registry.js';
+import { MR00_ID, MR01_ID, MR02_ID, MR03_ID, MR04_ID, SR00_ID } from './registry.js';
 
 /** Fixed series indices for known models (matches Accuracy panel). */
 export const MR_MODEL_SERIES_INDEX = Object.freeze({
@@ -17,6 +17,8 @@ export const MR_MODEL_SERIES_INDEX = Object.freeze({
   [MR01_ID]: 1,
   [MR02_ID]: 2,
   [SR00_ID]: 3,
+  [MR03_ID]: 5,
+  [MR04_ID]: 6,
 });
 
 /** Named outcome uses slot 4 so it does not collide with MR02 (slot 2). */
@@ -32,6 +34,8 @@ export const MR_MODEL_PRINT_COLORS = Object.freeze({
   [MR01_ID]: PRINT_TALIA,
   [MR02_ID]: '#c47a1a',
   [SR00_ID]: '#b33a3a',
+  [MR03_ID]: '#6b4fa0',
+  [MR04_ID]: '#2a9d8f',
 });
 
 export const MR_ROLE_PRINT_COLORS = Object.freeze({
@@ -40,8 +44,8 @@ export const MR_ROLE_PRINT_COLORS = Object.freeze({
   named: PRINT_NAMED,
 });
 
-/** Unknown MRxx start after Named (slot 4) so they never steal the outcome color. */
-const FALLBACK_SERIES_START = 5;
+/** Unknown MRxx start after Named (4), MR03 (5), MR04 (6). */
+const FALLBACK_SERIES_START = 7;
 
 const normalizeModelId = (modelId) => {
   if (modelId == null || modelId === '') return '';
@@ -117,6 +121,8 @@ export const getMrModelColors = () => ({
   [MR00_ID]: getMrModelColor(MR00_ID),
   [MR01_ID]: getMrModelColor(MR01_ID),
   [MR02_ID]: getMrModelColor(MR02_ID),
+  [MR03_ID]: getMrModelColor(MR03_ID),
+  [MR04_ID]: getMrModelColor(MR04_ID),
   [SR00_ID]: getMrModelColor(SR00_ID),
 });
 

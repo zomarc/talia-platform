@@ -1,10 +1,10 @@
-# D013 — Multi-model MR framework (MR00 / MR01 / MR02 / SR00)
+# D013 — Multi-model MR framework (MR00 / MR01 / MR02 / MR03 / MR04 / SR00)
 
 | Field | Value |
 |-------|--------|
 | **Reference** | D013 |
-| **Status** | Shipped (registry + panel picker + Retrospect compare + MR01 presets + MR02 peer prior) |
-| **Date** | 6 November 2026 · updated 25 November 2026 |
+| **Status** | Shipped (registry + panel picker + Retrospect compare + MR01 presets + MR02 peer prior + MR03 hybrid + MR04 robust peers) |
+| **Date** | 6 November 2026 · updated 8 December 2026 |
 | **Author** | Talia delivery |
 | **Related** | D005 · D006 · D006-1 · D012 MR Retrospect · D018 · D019 · D021 accuracy · Groups Explorer · Talia MR Method · Historic MR Path |
 | **Audience** | Revenue Management · Product / delivery |
@@ -25,25 +25,29 @@ This document is the design record for the multi-model MR framework.
 | Id | Role | Point-in-time behaviour |
 |---|---|---|
 | **MR00** | Baseline | Always 50%. Expected = `0.5 × requested`. Ignores named/source. Cancels → 0. |
-| **MR01** | Current Talia method | Prior, named blend, offer/named adjustments, optional source nudge, distress cut. Parameters and presets in Views. |
+| **MR01** | Current Talia method | Flat 0.5 prior, named blend, offer/named adjustments, optional source nudge, distress cut. Parameters and presets in Views. |
 | **MR02** | D006 peer prior | Peer-match fallback ladder (guest-grain proxy) sets the baseline rate (Step A/B). See **D018**. |
+| **MR03** | Hybrid | **MR02 peer prior** as the starting estimate, then **full MR01 in-season steps**. Falls back to 0.5 when peers are insufficient. |
+| **MR04** | Robust hybrid | Same as MR03, but **IQR-outlier peers excluded** (SR00 \|gap\| @ DTD 180). Toggleable — see **D025**. |
 | **SR00** | Source model | Rate = held source probability. Expected = `sourceMr × requested`. No Talia steps. |
 
-**Shared hold context** (what every model may read): requested, as-of named, status, source probability, sail distress flags, cancel. MR02 additionally reads peer prior / peer pool / match attrs.
+**Shared hold context** (what every model may read): requested, as-of named, status, source probability, sail distress flags, cancel. MR02 / MR03 / MR04 additionally read peer prior / peer pool / match attrs.
 
 **Outcome for accuracy** (unchanged): final named guests. Never fed into the model at earlier DTDs.
 
-Default Views model remains **MR01** until Retrospect backtests favour MR02.
+Default Views model remains **MR01** until Retrospect / accuracy packs favour promoting MR03 / MR04 (or MR02).
 
 ---
 
 ## 3. Delivery
 
 1. **Registry + panel switcher** — `scoreWithModel`, Views → **MR model**, client rescore via `mrPathRescore`.
-2. **Retrospect compare** — overlay MR00/MR01/MR02/SR00 vs named outcome; path error; earliest accurate DTD; leaderboard. MR02 peers resolved from sibling series via `mr02PeerPriorService`.
+2. **Retrospect compare** — overlay MR00/MR01/MR02/MR03/SR00 vs named outcome; path error; earliest accurate DTD; leaderboard. Peer models resolve peers from sibling series via `mr02PeerPriorService`.
 3. **MR01 presets** — default / no source nudge / stronger prior.
 4. **MR02 peer ladder** — bands, L1–L8 fallback, volume × recency weights, backtest sweeps (**D018**).
-5. **Prioritisation + Step C** — advise-only modules (**D019**); cabin conversion stubs for Phase 2.
+5. **MR03 hybrid** — peer prior into MR01 in-season steps (`mr03.js`); selectable; default stays MR01 until D022 promotes it.
+6. **MR04 robust peers** — MR03 + outlier-excluded peer pool (`mr04.js` / **D025**); Views → Exclude outliers.
+7. **Prioritisation + Step C** — advise-only modules (**D019**); cabin conversion stubs for Phase 2.
 
 ---
 

@@ -8,11 +8,15 @@ export {
   scoreWithModel,
   DEFAULT_MR_MODEL_ID,
   COMPARE_MR_MODEL_IDS,
+  PEER_PRIOR_MODEL_IDS,
+  modelNeedsPeerPrior,
   MR_MODEL_CHOICES,
   MR_MODEL_CHOICE_LABELS,
   MR00_ID,
   MR01_ID,
   MR02_ID,
+  MR03_ID,
+  MR04_ID,
   SR00_ID,
   MR01_DEFAULT_PARAMS,
   MR01_PRESETS,
@@ -20,6 +24,12 @@ export {
   MR02_DEFAULT_PARAMS,
   MR02_PRESETS,
   mergeMr02Params,
+  MR03_DEFAULT_PARAMS,
+  MR03_PRESETS,
+  mergeMr03Params,
+  MR04_DEFAULT_PARAMS,
+  MR04_PRESETS,
+  mergeMr04Params,
 } from './registry.js';
 
 export {
@@ -116,7 +126,34 @@ export {
   POINT_RADIUS_REF_REQUESTED,
   pointRadiusForRequested,
   formatSizeBandLabel,
+  DEFAULT_OUTLIER_OBSERVATION_DTD,
+  flagOutlierGroups,
+  flagOutlierGroupIds,
 } from './accuracyOverTime.js';
+
+export {
+  LEAD_TIME_MODEL_IDS,
+  LEAD_TIME_Y_METRICS,
+  DEFAULT_LEAD_TIME_Y_METRIC,
+  DEFAULT_LEAD_TIME_MIN_N,
+  LEAD_TIME_X_SCALES,
+  DEFAULT_LEAD_TIME_X_SCALE,
+  OUTCOME_CLOSENESS_BANDS,
+  resolveOutcomeCloseness,
+  leadTimeAxisX,
+  buildLeadTimeAccuracyPoints,
+  filterLeadTimeAccuracyPoints,
+  aggregateLeadTimeBubbles,
+  winnerByDtd,
+  buildLeadTimeAccuracyChartModel,
+  summarizeLeadTimeAccuracy,
+} from './leadTimeAccuracy.js';
+
+export {
+  excludeOutlierRows,
+  filterPointsExcludingOutlierGroups,
+  cleanPeerContextForOutliers,
+} from './mrOutliers.js';
 
 // Chart/print colors live in ./display.js — import that module from UI only.
 // Do not re-export it here: GraphQL mounts talia-ui and loads this barrel via

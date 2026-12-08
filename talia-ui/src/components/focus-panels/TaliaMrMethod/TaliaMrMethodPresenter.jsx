@@ -326,7 +326,7 @@ const TaliaMrMethodPresenter = ({
             <h3 className="talia-mr-method__heading">
               {worked ? `${worked.title} · ${worked.sailing}` : 'Steps'}
             </h3>
-            {modelId === 'MR02' && steps.some((item) => item.id === 'peer-prior-fallback') ? (
+            {(modelId === 'MR02' || modelId === 'MR03') && steps.some((item) => item.id === 'peer-prior-fallback') ? (
               <div className="talia-callout" role="note">
                 MR02 needs a historic peer pool for Step A/B. This Method panel only shows the
                 arithmetic on the current book — open the <strong>MR02 Peer Match</strong> report
@@ -344,7 +344,7 @@ const TaliaMrMethodPresenter = ({
                     <span>{formatMrPctPrecise(item.rate)}</span>
                   </p>
                   <p>
-                    {modelId === 'MR02' && item.id === 'peer-prior-fallback'
+                    {(modelId === 'MR02' || modelId === 'MR03') && item.id === 'peer-prior-fallback'
                       ? 'No peer pool on this Method view — using provisional 50%. Run MR02 Peer Match for the historic ladder.'
                       : item.sentence}
                   </p>

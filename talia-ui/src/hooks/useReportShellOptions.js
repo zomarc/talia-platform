@@ -19,6 +19,7 @@ import {
   VIEW_MR_COMPARE,
   VIEW_MR_MODEL,
   VIEW_MR01_PRESET,
+  VIEW_EXCLUDE_MR_OUTLIERS,
   VIEW_PROVENANCE,
   VIEW_USER_GUIDE,
   VIEW_SOURCE_NUDGE,
@@ -36,6 +37,8 @@ const resolveCompareModelIds = (choice) => {
   if (raw === 'MR01') return ['MR01'];
   if (raw === 'MR00+MR01') return ['MR00', 'MR01'];
   if (raw === 'MR01+MR02') return ['MR01', 'MR02'];
+  if (raw === 'MR01+MR03') return ['MR01', 'MR03'];
+  if (raw === 'MR01+MR04') return ['MR01', 'MR04'];
   if (raw === 'MR01+SR00') return ['MR01', 'SR00'];
   return [...COMPARE_MR_MODEL_IDS];
 };
@@ -81,6 +84,7 @@ export function useReportShellOptions(panelComponentId, panelInstanceId, registr
   const hasMrModelView = catalogIds.has('mrModel');
   const hasMr01PresetView = catalogIds.has('mr01Preset');
   const hasMrCompareView = catalogIds.has('mrCompare');
+  const hasExcludeMrOutliersView = catalogIds.has('excludeMrOutliers');
 
   const [headerDetailsVisible] = usePanelDetailsVisibility({
     panelInstanceId,
@@ -107,6 +111,7 @@ export function useReportShellOptions(panelComponentId, panelInstanceId, registr
   const optionsAxisLabels = resolveViewValue(viewsState, AXIS_LABELS_DEF) !== false;
   const optionsGraph = resolveViewValue(viewsState, GRAPH_DEF) !== false;
   const optionsSourceNudge = resolveViewValue(viewsState, VIEW_SOURCE_NUDGE) !== false;
+  const optionsExcludeMrOutliers = resolveViewValue(viewsState, VIEW_EXCLUDE_MR_OUTLIERS) !== false;
   const mrModelRaw = resolveViewValue(viewsState, VIEW_MR_MODEL);
   const mr01PresetRaw = resolveViewValue(viewsState, VIEW_MR01_PRESET);
   const mrCompareRaw = resolveViewValue(viewsState, VIEW_MR_COMPARE);
@@ -136,6 +141,10 @@ export function useReportShellOptions(panelComponentId, panelInstanceId, registr
   // Legacy source-nudge view (if still declared). Prefer MR01 preset `noNudge`.
   const useSourceNudge = hasSourceNudgeView
     ? (prefsReady ? optionsSourceNudge : true)
+    : true;
+  // Default on for far-horizon clean sample / MR04 peer pools.
+  const excludeMrOutliers = hasExcludeMrOutliersView
+    ? (prefsReady ? optionsExcludeMrOutliers : true)
     : true;
 
   const mrModelId = hasMrModelView
@@ -196,6 +205,7 @@ export function useReportShellOptions(panelComponentId, panelInstanceId, registr
     showAxisLabels,
     showGraph,
     useSourceNudge,
+    excludeMrOutliers,
     mrModelId,
     mr01PresetId,
     mr01Params,

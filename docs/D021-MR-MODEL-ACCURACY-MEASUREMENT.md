@@ -3,10 +3,10 @@
 | Field | Value |
 |-------|--------|
 | **Reference** | D021 |
-| **Status** | Active — measurement sequence before hybrid MR |
+| **Status** | Active — measurement continues; hybrid shipped as **MR03** (peer prior + MR01 steps) |
 | **Date** | 2 December 2026 |
 | **Author** | Talia delivery |
-| **Related** | D013 · D012 MR Retrospect · D006 · D018 · D019 · D020 · D022 decision pack · D023 over-time scatter |
+| **Related** | D013 · D012 MR Retrospect · D006 · D018 · D019 · D020 · D022 decision pack · D023 over-time scatter · D024 lead-time bubbles |
 | **Audience** | Revenue Management · Product / delivery |
 | **Code** | `talia-ui/src/lib/mrModels/accuracy.js` · `mr02Backtest.js` · MR Retrospect |
 
@@ -60,7 +60,7 @@ The “statistics package” is the JS accuracy module in `mrModels` — there i
 1. **Stats package** — widen `summarizeModelAccuracy`; portfolio/segment aggregation; batch path compare (`mr02Backtest.js`).
 2. **Retrospect portfolio surface** — sail-window groups (day history); long-horizon lens default; segment × model matrix; drill-down; PDF with far-DTD columns.
 3. **Past vs current book** — segment key `bookSlice` (`past` / `current`) on the portfolio table; small-n callouts via groups-with-≥120/≥180 columns.
-4. **Decision pack** — fill [`D022-MR-MODEL-ACCURACY-DECISION-PACK.md`](D022-MR-MODEL-ACCURACY-DECISION-PACK.md) from Retrospect portfolio runs (long-horizon first), then open a **separate** hybrid MR plan. Do not change default Views model until that pack is signed.
+4. **Decision pack** — fill [`D022-MR-MODEL-ACCURACY-DECISION-PACK.md`](D022-MR-MODEL-ACCURACY-DECISION-PACK.md) from Retrospect portfolio runs (long-horizon first). Hybrid is implemented as **MR03** (selectable; default Views remains MR01 until pack sign-off promotes it).
 
 ---
 

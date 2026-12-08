@@ -3,8 +3,8 @@
 | Field | Value |
 |-------|--------|
 | **Reference** | D022 |
-| **Status** | Template — fill after Retrospect portfolio runs (D021) |
-| **Date** | 2 December 2026 |
+| **Status** | Template — fill after Retrospect portfolio runs (D021). Hybrid implementation = **MR03**. |
+| **Date** | 2 December 2026 · updated 8 December 2026 |
 | **Author** | Talia delivery |
 | **Related** | D021 · D013 · D018 · D020 |
 | **Audience** | Revenue Management · Product / delivery |
@@ -31,7 +31,7 @@ Fill this pack from Retrospect PDF/CSV export (or UI tables). Do **not** change 
 | Groups with DTD ≥180 history | |
 | Accuracy lens used | Long ≥120 (required) · also attach ≥180 |
 | Segment cuts attached | sizeBand · bookSlice=past · (optional year/ship) |
-| Models compared | MR00 · MR01 · MR02 · SR00 |
+| Models compared | MR00 · MR01 · MR02 · MR03 · MR04 · SR00 |
 
 ---
 
@@ -76,16 +76,18 @@ Where does the winner **change** when lens = Near &lt;120 or Full path?
 
 ---
 
-## 5. Hybrid brief (only after §3–4 filled)
+## 5. Hybrid brief (MR03 shipped; fill evidence then promote default)
 
-Proposed hybrid constraints (edit after data):
+**Implementation:** **MR03** = MR02 peer prior as starting estimate, then full MR01 in-season steps (always inject peer prior — not DTD-gated). Selectable in Views; default remains **MR01** until this pack is signed.
 
-1. **Prior at DTD ≥120:** prefer ________ (expected: MR02 peer prior when sample ≥ minSample).
-2. **In-horizon updates (DTD &lt;120):** prefer ________ (expected: MR01 named blend / offer-named steps).
-3. **Segments where hybrid should not override:** list small-n or SR00-dominant cells.
-4. **Default Views model:** remains **MR01** until this pack is approved and hybrid ships.
+Proposed promotion constraints (edit after data):
 
-**Approve gate:** RM + delivery sign-off on §3 and §5 before opening a hybrid implementation plan.
+1. **Prior at DTD ≥120:** prefer ________ (expected: MR02 peer prior when sample ≥ minSample — already MR03 start).
+2. **In-horizon updates (DTD &lt;120):** prefer ________ (expected: MR01 named blend / offer-named steps — already MR03 path).
+3. **Segments where MR03 should not be default:** list small-n or SR00-dominant cells.
+4. **Default Views model:** remains **MR01** until this pack is approved to promote **MR03**.
+
+**Approve gate:** RM + delivery sign-off on §3 and §5 before changing the default Views model to MR03.
 
 | Role | Name | Date | Sign-off |
 |------|------|------|----------|

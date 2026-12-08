@@ -24,6 +24,7 @@ import TaliaMrMethodContainer from './TaliaMrMethod';
 import HistoricMrPathContainer from './HistoricMrPath';
 import MrRetrospectContainer from './MrRetrospect';
 import MrModelAccuracyContainer from './MrModelAccuracy';
+import MrLeadTimeAccuracyContainer from './MrLeadTimeAccuracy';
 import Mr02PeerMatchContainer from './Mr02PeerMatch';
 import PromoExplorerContainer from './PromoExplorer';
 import SailingDemandCompositionContainer from './SailingDemandComposition';
@@ -119,6 +120,7 @@ import {
   VIEW_MR_MODEL,
   VIEW_MR01_PRESET,
   VIEW_MR_COMPARE,
+  VIEW_EXCLUDE_MR_OUTLIERS,
   VIEW_SNAPSHOT,
   VIEW_TOOLTIP,
   VIEW_TOOLTIP_MSE,
@@ -813,7 +815,7 @@ export const componentRegistry = {
       'sw_etl_group_header',
       'sw_etl_group_ship',
     ],
-    dataRequirements: 'sourceMrPath / sourceMrPathDays; scores MR00–SR00 at a fixed observation DTD (default 180). Click emits group.select (link_panels:false). Linked group.select highlights the matching scatter point only (no refetch). Double-click / Link panels resolves sail_code → sail.select + group.select (link_panels:true) for Peer Match, Retrospect, MSE, Groups Explorer.',
+    dataRequirements: 'sourceMrPath / sourceMrPathDays; scores MR00–MR04/SR00 at a fixed observation DTD (default 180). Click emits group.select (link_panels:false). Linked group.select highlights the matching scatter point only (no refetch). Double-click / Link panels resolves sail_code → sail.select + group.select (link_panels:true) for Peer Match, Retrospect, MSE, Groups Explorer. Views → Exclude outliers (IQR @ 180) for clean sample.',
     events: {
       emits: [GROUP_SELECT_EVENT, SAIL_SELECT_EVENT],
       respondsTo: [SAIL_SELECT_EVENT, SAIL_CLEAR_EVENT, GROUP_SELECT_EVENT, GROUP_CLEAR_EVENT]
@@ -827,6 +829,7 @@ export const componentRegistry = {
         { ...VIEW_GRAPH, default: true },
         { ...VIEW_DETAILS, default: true },
         VIEW_FILTERS,
+        { ...VIEW_EXCLUDE_MR_OUTLIERS, default: true },
         VIEW_TOOLTIP,
         VIEW_LEGENDS,
         VIEW_AXIS_LABELS,
@@ -835,6 +838,43 @@ export const componentRegistry = {
       operations: [],
     },
     filePath: 'src/components/focus-panels/MrModelAccuracy/index.jsx'
+  },
+  MrLeadTimeAccuracy: {
+    component: MrLeadTimeAccuracyContainer,
+    panelId: 'mr-lead-time-accuracy',
+    category: 'Tables',
+    title: 'MR Lead-Time Accuracy',
+    description: 'Bubble chart of average prediction error in guests (MAE) / win-rate vs days to departure — which MRxx would have been better at each horizon',
+    props: {},
+    tables: [
+      'master_sail',
+      'sw_etl_group',
+      'sw_etl_group_header',
+      'sw_etl_group_ship',
+    ],
+    dataRequirements: 'sourceMrPath / sourceMrPathDays; scores MR00–MR04/SR00 at each present DTD checkpoint; aggregates mean |gap| and win-rate. Filters: size band, outcome closeness, group type, models, min n, exclude outliers. Does not invent checkpoints. Complements MR Model Accuracy (D023 calendar scatter).',
+    events: {
+      emits: [],
+      respondsTo: [SAIL_SELECT_EVENT, SAIL_CLEAR_EVENT]
+    },
+    supportsRefresh: true,
+    supportsDataExport: false,
+    showInReports: true,
+    options: {
+      views: [
+        { ...VIEW_SNAPSHOT, default: true },
+        { ...VIEW_GRAPH, default: true },
+        { ...VIEW_DETAILS, default: true },
+        VIEW_FILTERS,
+        { ...VIEW_EXCLUDE_MR_OUTLIERS, default: true },
+        VIEW_TOOLTIP,
+        VIEW_LEGENDS,
+        VIEW_AXIS_LABELS,
+        VIEW_PROVENANCE,
+      ],
+      operations: [],
+    },
+    filePath: 'src/components/focus-panels/MrLeadTimeAccuracy/index.jsx'
   },
   Mr02PeerMatch: {
     component: Mr02PeerMatchContainer,

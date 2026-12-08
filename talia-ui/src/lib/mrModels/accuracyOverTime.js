@@ -9,8 +9,19 @@ import {
   signedBiasAtDtd,
 } from './accuracy.js';
 import { scoreHoldWithPeers } from './mr02Backtest.js';
-import { scoreWithModel, MR00_ID, MR01_ID, MR02_ID, SR00_ID } from './registry.js';
+import {
+  scoreWithModel,
+  MR00_ID,
+  MR01_ID,
+  MR02_ID,
+  MR03_ID,
+  MR04_ID,
+  SR00_ID,
+  modelNeedsPeerPrior,
+} from './registry.js';
 import { mergeMr02Params } from './mr02Params.js';
+import { mergeMr03Params } from './mr03Params.js';
+import { mergeMr04Params } from './mr04Params.js';
 
 export const OBSERVATION_DTD_OPTIONS = Object.freeze([180, 120, 90, 30, 0]);
 export const DEFAULT_OBSERVATION_DTD = 180;
@@ -19,6 +30,8 @@ export const ACCURACY_OVER_TIME_MODEL_IDS = Object.freeze([
   MR00_ID,
   MR01_ID,
   MR02_ID,
+  MR03_ID,
+  MR04_ID,
   SR00_ID,
 ]);
 
@@ -81,7 +94,21 @@ export function buildAccuracyOverTimePoints(seriesList = [], options = {}) {
   const historicHolds = options.historicHolds || [];
   const mr01Params = options.mr01Params || {};
   const mr02Params = mergeMr02Params(options.mr02Params || {});
-  const needsMr02 = modelIds.includes(MR02_ID);
+  const mr03Params = mergeMr03Params({
+    ...mr01Params,
+    ...mr02Params,
+    ...(options.mr03Params || {}),
+  });
+  const mr04Params = mergeMr04Params({
+    ...mr01Params,
+    ...mr02Params,
+    ...mr03Params,
+    ...(options.mr04Params || {}),
+    ...(options.excludeOutliers === false ? { excludeOutliers: false } : {}),
+    ...(options.excludeOutliers === true ? { excludeOutliers: true } : {}),
+  });
+  const outlierGroupIds = options.outlierGroupIds || null;
+  const needsPeers = modelIds.some((id) => modelNeedsPeerPrior(id));
 
   // Precompute holds once — avoids O(n) asOf work inside model loops.
   const holds = [];
@@ -90,9 +117,9 @@ export function buildAccuracyOverTimePoints(seriesList = [], options = {}) {
     if (hold) holds.push(hold);
   }
 
-  // Cap peer universe for MR02 so scoring stays O(n·k) not pathological on large loads.
+  // Cap peer universe for peer models so scoring stays O(n·k) not pathological on large loads.
   const peerCap = Number.isFinite(Number(options.peerCap)) ? Number(options.peerCap) : 200;
-  const peerUniverse = needsMr02
+  const peerUniverse = needsPeers
     ? [...(historicHolds.length ? historicHolds : holds)]
       .sort((a, b) => String(b.sailDate || '').localeCompare(String(a.sailDate || '')))
       .slice(0, Math.max(50, peerCap))
@@ -113,12 +140,22 @@ export function buildAccuracyOverTimePoints(seriesList = [], options = {}) {
 
     for (const modelId of modelIds) {
       let scored;
-      if (modelId === MR02_ID) {
+      if (modelNeedsPeerPrior(modelId)) {
         // Exclude self from peers; reuse shared capped universe.
         const peers = peerUniverse.filter(
           (row) => String(row.groupId) !== String(hold.groupId)
         );
-        scored = scoreHoldWithPeers(hold, peers, mr02Params);
+        const peerParams = modelId === MR04_ID
+          ? { ...mr04Params, outlierGroupIds }
+          : modelId === MR03_ID
+            ? mr03Params
+            : mr02Params;
+        scored = scoreHoldWithPeers(
+          { ...hold, outlierGroupIds },
+          peers,
+          peerParams,
+          modelId
+        );
       } else {
         scored = scoreWithModel(modelId, {
           status: hold.status,
@@ -418,4 +455,47 @@ export function formatSizeBandLabel(bandOrId, bands = null) {
   }
   const lo = min <= 0 ? 1 : Math.round(min);
   return `${lo}–${Math.round(max)}`;
+}
+
+export const DEFAULT_OUTLIER_OBSERVATION_DTD = 180;
+
+/**
+ * Flag sailed groups that are IQR outliers on SR00 |gap| at observation DTD.
+ * Groups without history at that DTD are not flagged.
+ *
+ * @param {object[]} seriesList
+ * @param {{ observationDtd?: number, factor?: number, historicHolds?: object[], peerCap?: number }} [options]
+ */
+export function flagOutlierGroups(seriesList = [], options = {}) {
+  const observationDtd = Number.isFinite(Number(options.observationDtd))
+    ? Number(options.observationDtd)
+    : DEFAULT_OUTLIER_OBSERVATION_DTD;
+  const factor = Number.isFinite(Number(options.factor))
+    ? Number(options.factor)
+    : DEFAULT_OUTLIER_IQR_FACTOR;
+
+  const raw = buildAccuracyOverTimePoints(seriesList, {
+    observationDtd,
+    modelIds: [SR00_ID],
+    historicHolds: options.historicHolds || [],
+    peerCap: options.peerCap,
+  });
+  const points = markOutliersIqr(raw, { factor, useSigned: false });
+  const outlierGroupIds = new Set();
+  for (const p of points) {
+    if (p.outlier && p.groupId != null && p.groupId !== '') {
+      outlierGroupIds.add(String(p.groupId));
+    }
+  }
+  return {
+    outlierGroupIds,
+    points,
+    observationDtd,
+    factor,
+  };
+}
+
+/** @returns {Set<string>} */
+export function flagOutlierGroupIds(seriesList = [], options = {}) {
+  return flagOutlierGroups(seriesList, options).outlierGroupIds;
 }

@@ -21,11 +21,13 @@ import {
   SAIL_SELECT_EVENT,
   shouldFollowGroupSelect,
 } from '../../../lib/eventBus';
+import { useReportShellOptions } from '../../../hooks/useReportShellOptions';
 import {
   ACCURACY_OVER_TIME_MODEL_IDS,
   buildAccuracyOverTimePoints,
   DEFAULT_OBSERVATION_DTD,
   filterAccuracyOverTimePoints,
+  flagOutlierGroupIds,
   holdAtObservationDtd,
   listSr00Outliers,
   markOutliersIqr,
@@ -138,8 +140,16 @@ const MrModelAccuracyContainer = ({ panelInstanceId, panelComponentId }) => {
   const [modelIds, setModelIds] = useState([...ACCURACY_OVER_TIME_MODEL_IDS]);
   const [useSigned, setUseSigned] = useState(false);
   const [highlightOutliers, setHighlightOutliers] = useState(true);
-  const [excludeOutliers, setExcludeOutliers] = useState(false);
+  const [excludeOutliersLocal, setExcludeOutliersLocal] = useState(null);
   const [selectedPoint, setSelectedPoint] = useState(null);
+
+  const { excludeMrOutliers: excludeMrOutliersView } = useReportShellOptions(
+    panelComponentId,
+    panelInstanceId
+  );
+  const excludeOutliers = excludeOutliersLocal == null
+    ? excludeMrOutliersView !== false
+    : excludeOutliersLocal;
 
   const { isPaused, shouldSkipRefresh, fetchGraphql, onResumeFetch } = usePanelTrackedFetch(
     panelInstanceId,
@@ -292,6 +302,12 @@ const MrModelAccuracyContainer = ({ panelInstanceId, panelComponentId }) => {
       .filter(Boolean)
   ), [observationDtd, seriesList]);
 
+  // Far-horizon outlier set (DTD 180 SR00 IQR) — shared with MR04 peer cleaning.
+  const outlierGroupIds = useMemo(
+    () => flagOutlierGroupIds(seriesList || [], { observationDtd: 180 }),
+    [seriesList]
+  );
+
   useEffect(() => {
     let cancelled = false;
     const list = seriesList || [];
@@ -313,6 +329,9 @@ const MrModelAccuracyContainer = ({ panelInstanceId, panelComponentId }) => {
           modelIds,
           historicHolds,
           peerCap: 200,
+          excludeOutliers,
+          outlierGroupIds,
+          mr04Params: { excludeOutliers, outlierGroupIds },
         });
         acc.push(...built);
         // Progressive paint so the tab stays responsive while scoring.
@@ -325,7 +344,7 @@ const MrModelAccuracyContainer = ({ panelInstanceId, panelComponentId }) => {
     return () => {
       cancelled = true;
     };
-  }, [historicHolds, modelIds, observationDtd, seriesList]);
+  }, [excludeOutliers, historicHolds, modelIds, observationDtd, outlierGroupIds, seriesList]);
 
   const filtered = useMemo(() => filterAccuracyOverTimePoints(rawPoints, {
     sizeBands,
@@ -599,7 +618,7 @@ const MrModelAccuracyContainer = ({ panelInstanceId, panelComponentId }) => {
         highlightOutliers={highlightOutliers}
         onHighlightOutliers={setHighlightOutliers}
         excludeOutliers={excludeOutliers}
-        onExcludeOutliers={setExcludeOutliers}
+        onExcludeOutliers={setExcludeOutliersLocal}
         selectedPoint={selectedPoint}
         onSelectPoint={onSelectPoint}
         onLinkSelectedGroup={onLinkSelectedGroup}

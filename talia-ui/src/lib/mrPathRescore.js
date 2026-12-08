@@ -7,31 +7,72 @@ import {
   DEFAULT_MR_MODEL_ID,
   mergeMr01Params,
   mergeMr02Params,
+  mergeMr03Params,
+  mergeMr04Params,
   MR02_ID,
+  MR03_ID,
+  MR04_ID,
 } from './mrModels/index.js';
 
 /**
- * Resolve scoring options from Views (modelId + MR01/MR02 params).
+ * Resolve scoring options from Views (modelId + MR01–MR04 params).
  * @param {{
  *   modelId?: string,
  *   useSourceNudge?: boolean,
+ *   excludeOutliers?: boolean,
  *   mr01Params?: object,
  *   mr01Preset?: string,
  *   mr02Params?: object,
+ *   mr03Params?: object,
+ *   mr04Params?: object,
  * }} [options]
  */
 export function resolveScoreOptions({
   modelId = DEFAULT_MR_MODEL_ID,
   useSourceNudge,
+  excludeOutliers,
   mr01Params,
   mr01Preset,
   mr02Params,
+  mr03Params,
+  mr04Params,
 } = {}) {
   const id = String(modelId || DEFAULT_MR_MODEL_ID).trim().toUpperCase();
   if (id === MR02_ID) {
     return {
       modelId: id,
       params: mergeMr02Params(mr02Params || {}),
+      mr01Preset: mr01Preset || 'default',
+    };
+  }
+  if (id === MR03_ID) {
+    const hybrid = {
+      ...(mr01Params || {}),
+      ...(mr02Params || {}),
+      ...(mr03Params || {}),
+      ...(useSourceNudge === false ? { useSourceNudge: false } : {}),
+      ...(useSourceNudge === true ? { useSourceNudge: true } : {}),
+    };
+    return {
+      modelId: id,
+      params: mergeMr03Params(hybrid),
+      mr01Preset: mr01Preset || 'default',
+    };
+  }
+  if (id === MR04_ID) {
+    const hybrid = {
+      ...(mr01Params || {}),
+      ...(mr02Params || {}),
+      ...(mr03Params || {}),
+      ...(mr04Params || {}),
+      ...(useSourceNudge === false ? { useSourceNudge: false } : {}),
+      ...(useSourceNudge === true ? { useSourceNudge: true } : {}),
+      ...(excludeOutliers === false ? { excludeOutliers: false } : {}),
+      ...(excludeOutliers === true ? { excludeOutliers: true } : {}),
+    };
+    return {
+      modelId: id,
+      params: mergeMr04Params(hybrid),
       mr01Preset: mr01Preset || 'default',
     };
   }
@@ -71,6 +112,7 @@ export function rescorePathDays(series, options = {}) {
       peerReasons: day.peerReasons,
       peerIds: day.peerIds,
       peerPool: day.peerPool || series.peerPool,
+      outlierGroupIds: options.outlierGroupIds || series.outlierGroupIds || null,
     }, params);
     return {
       ...day,

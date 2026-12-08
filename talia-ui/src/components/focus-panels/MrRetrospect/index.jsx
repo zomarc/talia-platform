@@ -36,7 +36,7 @@ import {
   buildAccuracyLeaderboard,
   buildGroupModelAccuracyRows,
   deriveAccuracySegmentAttrs,
-  MR02_ID,
+  modelNeedsPeerPrior,
 } from '../../../lib/mrModels/index.js';
 import {
   enrichSailSeriesForMr02,
@@ -375,22 +375,22 @@ const MrRetrospectContainer = ({ panelInstanceId, panelComponentId }) => {
 
   const scoredByModel = useMemo(() => {
     const map = {};
-    const needsMr02 = overlayModelIds.includes(MR02_ID);
-    const sailEnriched = needsMr02 && scopeMode === 'sail'
+    const needsPeers = overlayModelIds.some((id) => modelNeedsPeerPrior(id));
+    const sailEnriched = needsPeers && scopeMode === 'sail'
       ? enrichSailSeriesForMr02(sailSeriesList)
       : sailSeriesList;
-    const groupEnriched = needsMr02 && scopeMode === 'group' && groupSeries
+    const groupEnriched = needsPeers && scopeMode === 'group' && groupSeries
       ? enrichSeriesWithMr02Peers(groupSeries, sailSeriesList.length ? sailSeriesList : [groupSeries])
       : groupSeries;
     overlayModelIds.forEach((modelId) => {
       const opts = { ...scoreOptions, modelId };
       if (scopeMode === 'sail') {
-        const sourceList = modelId === MR02_ID ? sailEnriched : sailSeriesList;
+        const sourceList = modelNeedsPeerPrior(modelId) ? sailEnriched : sailSeriesList;
         map[modelId] = (sourceList || [])
           .map((series) => rescorePathDays(series, opts))
           .filter(Boolean);
       } else {
-        const source = modelId === MR02_ID ? groupEnriched : groupSeries;
+        const source = modelNeedsPeerPrior(modelId) ? groupEnriched : groupSeries;
         map[modelId] = source ? rescorePathDays(source, opts) : null;
       }
     });

@@ -1,7 +1,24 @@
 import queryTracker from './queryTracker';
 import { GraphQLUtils } from '../../lib/apolloClient.js';
 import { assertPanelNotPaused } from '../../lib/panelPause';
-import sourceAvailability from '../sourceAvailabilityService';
+import sourceAvailability, {
+  humanizeSourceFailure,
+} from '../sourceAvailabilityService';
+
+const isTransportFailure = (error, { timedOut = false } = {}) => {
+  if (timedOut) return true;
+  const text = String(error?.message || error || '').toLowerCase();
+  if (!text) return false;
+  return (
+    text === 'failed to fetch'
+    || text.includes('networkerror')
+    || text.includes('load failed')
+    || text.includes('timeout')
+    || text.includes('timed out')
+    || text.includes('network unreachable')
+    || /^http 5\d\d/.test(text)
+  );
+};
 
 const getQueryText = (query) => {
   if (typeof query === 'string') return query;
@@ -65,15 +82,17 @@ export const trackedFetchGraphql = async ({
     tableName
   });
 
+  const gateSources = requiredSources || sourceAvailability.inferSourcesForUrl(url);
+  const primarySource = Array.isArray(gateSources) ? gateSources[0] : gateSources;
+
   try {
     // Pause gate (default: not paused). Requires panelInstanceId from the panel.
     if (!skipPauseGate) {
       assertPanelNotPaused(panelInstanceId, panelComponentId);
     }
     if (!skipSourceGate) {
-      const sources = requiredSources || sourceAvailability.inferSourcesForUrl(url);
-      // Retry / blocked paths re-probe before asserting so sticky-down recovers.
-      await sourceAvailability.ensureCanRefresh(sources);
+      // Retry / blocked paths re-probe only the required sources (not Synapse).
+      await sourceAvailability.ensureCanRefresh(gateSources);
     }
   } catch (error) {
     finalizeTracker(completeQuery, { error });
@@ -123,6 +142,9 @@ export const trackedFetchGraphql = async ({
     if (!response.ok || payload?.errors?.length) {
       throw new Error(payload?.errors?.[0]?.message || `HTTP ${response.status}`);
     }
+    if (primarySource) {
+      sourceAvailability.reportSuccess(primarySource, 'Fetch OK.');
+    }
     finalizeTracker(completeQuery, { data: payload?.data || null });
     return payload?.data || null;
   } catch (error) {
@@ -134,8 +156,23 @@ export const trackedFetchGraphql = async ({
             : 'Request cancelled'
         )
       : error;
-    finalizeTracker(completeQuery, { error: normalized });
-    throw normalized;
+    // Only transport/timeout failures sticky-down the source — not GraphQL field errors.
+    const cancelled = wasAborted && !timedOut;
+    if (primarySource && !cancelled && isTransportFailure(normalized, { timedOut })) {
+      sourceAvailability.reportFailure(
+        primarySource,
+        humanizeSourceFailure(normalized)
+      );
+    }
+    const friendly = new Error(
+      isTransportFailure(normalized, { timedOut })
+        ? humanizeSourceFailure(normalized)
+        : (normalized?.message || String(normalized))
+    );
+    friendly.code = normalized?.code;
+    friendly.cause = normalized;
+    finalizeTracker(completeQuery, { error: friendly });
+    throw friendly;
   } finally {
     if (timeoutId) clearTimeout(timeoutId);
     if (signal) signal.removeEventListener('abort', onExternalAbort);

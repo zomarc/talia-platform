@@ -1,7 +1,8 @@
 /**
- * MR lead-time accuracy — aggregate model MAE / win-rate vs observation DTD (D024).
+ * MR lead-time accuracy — model wins vs observation DTD (D024).
  *
- * X = lead time (DTD), Y = accuracy (MAE or win-rate), one bubble per model × checkpoint.
+ * Primary chart: stacked bars (share of wins by model at each lead time).
+ * Y = groups won or requested-pax weighted wins.
  */
 
 import {
@@ -15,12 +16,40 @@ import {
 
 export const LEAD_TIME_MODEL_IDS = ACCURACY_OVER_TIME_MODEL_IDS;
 
+/** Chart presentation: client stack vs analyst bubble scatter. */
+export const LEAD_TIME_CHART_VIEWS = Object.freeze({
+  STACK: 'stack',
+  BUBBLE: 'bubble',
+});
+
+export const DEFAULT_LEAD_TIME_CHART_VIEW = LEAD_TIME_CHART_VIEWS.STACK;
+
+/** Bubble Y metrics (+ stack aliases for winner ranking). */
 export const LEAD_TIME_Y_METRICS = Object.freeze({
   MAE: 'mae',
   WIN_RATE: 'winRate',
+  GROUPS: 'groups',
+  PAX: 'pax',
 });
 
-export const DEFAULT_LEAD_TIME_Y_METRIC = LEAD_TIME_Y_METRICS.MAE;
+export const DEFAULT_LEAD_TIME_BUBBLE_Y = LEAD_TIME_Y_METRICS.MAE;
+
+export const LEAD_TIME_STACK_Y = Object.freeze({
+  GROUPS: 'groups',
+  PAX: 'pax',
+});
+
+export const DEFAULT_LEAD_TIME_STACK_Y = LEAD_TIME_STACK_Y.GROUPS;
+
+export const LEAD_TIME_STACK_MODE = Object.freeze({
+  SHARE: 'share',
+  ABSOLUTE: 'absolute',
+});
+
+export const DEFAULT_LEAD_TIME_STACK_MODE = LEAD_TIME_STACK_MODE.SHARE;
+
+/** @deprecated prefer DEFAULT_LEAD_TIME_BUBBLE_Y / DEFAULT_LEAD_TIME_STACK_Y */
+export const DEFAULT_LEAD_TIME_Y_METRIC = DEFAULT_LEAD_TIME_BUBBLE_Y;
 export const DEFAULT_LEAD_TIME_MIN_N = 5;
 
 /** Outcome closeness bands on finalNamed / requested at sail. */
@@ -30,6 +59,23 @@ export const OUTCOME_CLOSENESS_BANDS = Object.freeze([
   Object.freeze({ id: '25-50', label: '25–50%' }),
   Object.freeze({ id: '50-75', label: '50–75%' }),
   Object.freeze({ id: 'gte75', label: '≥75%' }),
+]);
+
+/** Header change-day count bands (path `changeDays`). */
+export const CHANGE_FREQ_BANDS = Object.freeze([
+  Object.freeze({ id: '0', label: '0', min: 0, max: 0 }),
+  Object.freeze({ id: '1-5', label: '1–5', min: 1, max: 5 }),
+  Object.freeze({ id: '6-15', label: '6–15', min: 6, max: 15 }),
+  Object.freeze({ id: '16-40', label: '16–40', min: 16, max: 40 }),
+  Object.freeze({ id: '41+', label: '41+', min: 41, max: Infinity }),
+]);
+
+/** Named ÷ requested at the observation hold (how named when scored). */
+export const NAMED_RECENCY_BANDS = Object.freeze([
+  Object.freeze({ id: 'none', label: 'None (0%)' }),
+  Object.freeze({ id: 'early', label: 'Early (<25%)' }),
+  Object.freeze({ id: 'mid', label: 'Mid (25–75%)' }),
+  Object.freeze({ id: 'late', label: 'Late (≥75%)' }),
 ]);
 
 const dateKey = (value) => {
@@ -54,19 +100,36 @@ export function resolveOutcomeCloseness(row = {}) {
 }
 
 /**
+ * Band for path change-day count.
+ * @param {number|null|undefined} changeDays
+ */
+export function resolveChangeFreqBand(changeDays) {
+  if (changeDays == null || !Number.isFinite(Number(changeDays))) return 'unknown';
+  const n = Math.max(0, Math.round(Number(changeDays)));
+  for (const band of CHANGE_FREQ_BANDS) {
+    if (n >= band.min && n <= band.max) return band.id;
+  }
+  return 'unknown';
+}
+
+/**
+ * Band for named-at-hold ÷ requested at observation.
+ * @param {{ namedAtHold?: number, requested?: number }} row
+ */
+export function resolveNamedRecencyBand(row = {}) {
+  const req = Math.round(Number(row.requested) || 0);
+  const named = Math.round(Number(row.namedAtHold) || 0);
+  if (req <= 0) return 'unknown';
+  if (named <= 0) return 'none';
+  const ratio = named / req;
+  if (ratio < 0.25) return 'early';
+  if (ratio < 0.75) return 'mid';
+  return 'late';
+}
+
+/**
  * Score each series × model at every present DTD checkpoint.
  * Reuses single-DTD scorer; does not invent missing checkpoints.
- *
- * @param {object[]} seriesList
- * @param {{
- *   modelIds?: string[],
- *   checkpoints?: number[],
- *   historicHolds?: object[],
- *   peerCap?: number,
- *   mr01Params?: object,
- *   mr02Params?: object,
- *   mr03Params?: object,
- * }} [options]
  */
 export function buildLeadTimeAccuracyPoints(seriesList = [], options = {}) {
   const checkpoints = (options.checkpoints?.length
@@ -78,7 +141,6 @@ export function buildLeadTimeAccuracyPoints(seriesList = [], options = {}) {
     ? options.modelIds
     : [...LEAD_TIME_MODEL_IDS];
 
-  // Prefer a mid-horizon peer universe when caller did not supply holds.
   const historicHolds = options.historicHolds?.length
     ? options.historicHolds
     : (seriesList || [])
@@ -94,8 +156,14 @@ export function buildLeadTimeAccuracyPoints(seriesList = [], options = {}) {
       historicHolds,
     });
     for (const p of built) {
+      const namedAtHold = Math.round(Number(p.namedAtHold) || 0);
+      const requested = Math.round(Number(p.requested) || 0);
       points.push({
         ...p,
+        namedAtHold,
+        changeDays: p.changeDays,
+        changeFreqBand: resolveChangeFreqBand(p.changeDays),
+        namedRecencyBand: resolveNamedRecencyBand({ namedAtHold, requested }),
         outcomeCloseness: resolveOutcomeCloseness({
           outcomeNamed: p.outcomeNamed,
           requested: p.requested,
@@ -117,6 +185,12 @@ export function filterLeadTimeAccuracyPoints(points = [], filters = {}) {
   const closeness = filters.outcomeCloseness?.length
     ? new Set(filters.outcomeCloseness.map(String))
     : null;
+  const changeFreq = filters.changeFreqBands?.length
+    ? new Set(filters.changeFreqBands.map(String))
+    : null;
+  const namedRecency = filters.namedRecencyBands?.length
+    ? new Set(filters.namedRecencyBands.map(String))
+    : null;
   const dateFrom = dateKey(filters.dateFrom);
   const dateTo = dateKey(filters.dateTo);
 
@@ -132,6 +206,14 @@ export function filterLeadTimeAccuracyPoints(points = [], filters = {}) {
         cancelled: Boolean(p.cancelled),
       });
     if (closeness && !closeness.has(String(band))) return false;
+    const freq = p.changeFreqBand || resolveChangeFreqBand(p.changeDays);
+    if (changeFreq && !changeFreq.has(String(freq))) return false;
+    const recency = p.namedRecencyBand
+      || resolveNamedRecencyBand({
+        namedAtHold: p.namedAtHold,
+        requested: p.requested,
+      });
+    if (namedRecency && !namedRecency.has(String(recency))) return false;
     if (dateFrom && p.sailDate < dateFrom) return false;
     if (dateTo && p.sailDate > dateTo) return false;
     return true;
@@ -139,24 +221,49 @@ export function filterLeadTimeAccuracyPoints(points = [], filters = {}) {
 }
 
 /**
- * Aggregate filtered points into one bubble per (modelId, dtd).
+ * Aggregate filtered points into one bubble per (modelId, dtd) — MAE / win-rate.
+ */
+export function aggregateLeadTimeBubbles(points = [], filters = {}) {
+  const stacks = aggregateLeadTimeWinStacks(points, filters);
+  return stacks.map((s) => ({
+    modelId: s.modelId,
+    dtd: s.dtd,
+    mae: s.mae,
+    winRate: s.winRate,
+    n: s.n,
+    wins: s.winsGroups,
+    coverage: s.n,
+    belowMinN: s.belowMinN,
+    winsGroups: s.winsGroups,
+    winsPax: s.winsPax,
+    shareGroups: s.shareGroups,
+    sharePax: s.sharePax,
+  }));
+}
+
+/**
+ * Per model × DTD win stacks (groups + requested-pax weight). Ties split fractionally.
+ *
  * @returns {Array<{
  *   modelId: string,
  *   dtd: number,
+ *   winsGroups: number,
+ *   winsPax: number,
+ *   n: number,
  *   mae: number|null,
  *   winRate: number|null,
- *   n: number,
- *   wins: number,
- *   coverage: number,
+ *   shareGroups: number|null,
+ *   sharePax: number|null,
+ *   belowMinN: boolean,
  * }>}
  */
-export function aggregateLeadTimeBubbles(points = [], filters = {}) {
+export function aggregateLeadTimeWinStacks(points = [], filters = {}) {
   const filtered = filterLeadTimeAccuracyPoints(points, filters);
   const minN = Number.isFinite(Number(filters.minN))
     ? Math.max(1, Math.round(Number(filters.minN)))
     : DEFAULT_LEAD_TIME_MIN_N;
 
-  /** @type {Map<string, Map<string, { gapAbs: number, modelId: string }[]>>} */
+  /** @type {Map<number, Map<string, { gapAbs: number, modelId: string, requested: number }[]>>} */
   const byDtdGroup = new Map();
   for (const p of filtered) {
     const dtd = Number(p.dtd);
@@ -168,21 +275,30 @@ export function aggregateLeadTimeBubbles(points = [], filters = {}) {
     groups.get(groupKey).push({
       modelId: String(p.modelId),
       gapAbs: Number(p.gapAbs),
+      requested: Math.max(0, Math.round(Number(p.requested) || 0)),
     });
   }
 
-  /** @type {Map<string, { sum: number, n: number, wins: number }>} */
+  /** @type {Map<string, { sum: number, n: number, winsGroups: number, winsPax: number }>} */
   const stats = new Map();
+  /** @type {Map<number, { groups: number, pax: number }>} */
+  const totals = new Map();
   const keyOf = (modelId, dtd) => `${modelId}@@${dtd}`;
 
   for (const [dtd, groups] of byDtdGroup.entries()) {
+    let dtdGroups = 0;
+    let dtdPax = 0;
     for (const rows of groups.values()) {
       if (!rows.length) continue;
+      const requested = rows[0].requested;
+      dtdGroups += 1;
+      dtdPax += requested;
+
       let bestGap = Infinity;
       const winners = new Set();
       for (const row of rows) {
         const sk = keyOf(row.modelId, dtd);
-        if (!stats.has(sk)) stats.set(sk, { sum: 0, n: 0, wins: 0 });
+        if (!stats.has(sk)) stats.set(sk, { sum: 0, n: 0, winsGroups: 0, winsPax: 0 });
         const s = stats.get(sk);
         s.sum += row.gapAbs;
         s.n += 1;
@@ -194,47 +310,50 @@ export function aggregateLeadTimeBubbles(points = [], filters = {}) {
           winners.add(row.modelId);
         }
       }
-      // Ties: each tied model gets a fractional win so win-rates still sum sensibly.
       const share = winners.size ? 1 / winners.size : 0;
       for (const modelId of winners) {
         const s = stats.get(keyOf(modelId, dtd));
-        if (s) s.wins += share;
+        if (!s) continue;
+        s.winsGroups += share;
+        s.winsPax += share * requested;
       }
     }
+    totals.set(dtd, { groups: dtdGroups, pax: dtdPax });
   }
 
-  const bubbles = [];
+  const stacks = [];
   for (const [sk, s] of stats.entries()) {
     const [modelId, dtdStr] = sk.split('@@');
     const dtd = Number(dtdStr);
+    const tot = totals.get(dtd) || { groups: 0, pax: 0 };
     const mae = s.n > 0 ? s.sum / s.n : null;
-    const winRate = s.n > 0 ? s.wins / s.n : null;
-    bubbles.push({
+    const winRate = s.n > 0 ? s.winsGroups / s.n : null;
+    stacks.push({
       modelId,
       dtd,
+      winsGroups: s.winsGroups,
+      winsPax: s.winsPax,
+      n: s.n,
       mae,
       winRate,
-      n: s.n,
-      wins: s.wins,
-      coverage: s.n,
+      shareGroups: tot.groups > 0 ? s.winsGroups / tot.groups : null,
+      sharePax: tot.pax > 0 ? s.winsPax / tot.pax : null,
       belowMinN: s.n < minN,
+      totalGroups: tot.groups,
+      totalPax: tot.pax,
     });
   }
 
-  return bubbles
+  return stacks
     .sort((a, b) => b.dtd - a.dtd || String(a.modelId).localeCompare(String(b.modelId)));
 }
 
 /**
- * Winner model per DTD (ignores bubbles below minN when any qualifying exist).
- * @param {object[]} bubbles
- * @param {{ yMetric?: string, minN?: number }} [options]
- * @returns {Map<number, { modelId: string, mae: number|null, winRate: number|null, n: number, nextModelId: string|null, nextMae: number|null, nextWinRate: number|null }>}
+ * Winner model per DTD from bubbles or stacks.
+ * Stack Y: groups → max winsGroups; pax → max winsPax; else MAE / winRate.
  */
 export function winnerByDtd(bubbles = [], options = {}) {
-  const yMetric = options.yMetric === LEAD_TIME_Y_METRICS.WIN_RATE
-    ? LEAD_TIME_Y_METRICS.WIN_RATE
-    : LEAD_TIME_Y_METRICS.MAE;
+  const yMetric = options.yMetric || options.stackY || LEAD_TIME_Y_METRICS.MAE;
   const minN = Number.isFinite(Number(options.minN))
     ? Math.max(1, Math.round(Number(options.minN)))
     : DEFAULT_LEAD_TIME_MIN_N;
@@ -256,7 +375,15 @@ export function winnerByDtd(bubbles = [], options = {}) {
     if (!pool.length) continue;
 
     const ranked = [...pool].sort((a, b) => {
-      if (yMetric === LEAD_TIME_Y_METRICS.WIN_RATE) {
+      if (yMetric === LEAD_TIME_STACK_Y.GROUPS || yMetric === LEAD_TIME_Y_METRICS.GROUPS) {
+        const aw = Number(a.winsGroups ?? a.wins ?? 0);
+        const bw = Number(b.winsGroups ?? b.wins ?? 0);
+        if (bw !== aw) return bw - aw;
+      } else if (yMetric === LEAD_TIME_STACK_Y.PAX || yMetric === LEAD_TIME_Y_METRICS.PAX) {
+        const aw = Number(a.winsPax ?? 0);
+        const bw = Number(b.winsPax ?? 0);
+        if (bw !== aw) return bw - aw;
+      } else if (yMetric === LEAD_TIME_Y_METRICS.WIN_RATE) {
         const aw = Number(a.winRate);
         const bw = Number(b.winRate);
         if (bw !== aw) return (bw || 0) - (aw || 0);
@@ -275,9 +402,15 @@ export function winnerByDtd(bubbles = [], options = {}) {
       mae: top.mae,
       winRate: top.winRate,
       n: top.n,
+      winsGroups: top.winsGroups ?? top.wins ?? null,
+      winsPax: top.winsPax ?? null,
+      shareGroups: top.shareGroups ?? null,
+      sharePax: top.sharePax ?? null,
       nextModelId: next?.modelId ?? null,
       nextMae: next?.mae ?? null,
       nextWinRate: next?.winRate ?? null,
+      nextWinsGroups: next?.winsGroups ?? next?.wins ?? null,
+      nextWinsPax: next?.winsPax ?? null,
     });
   }
   return winners;
@@ -292,9 +425,6 @@ export const DEFAULT_LEAD_TIME_X_SCALE = LEAD_TIME_X_SCALES.LINEAR;
 
 /**
  * Map a DTD onto the chart X value (log cannot plot 0).
- * @param {number} dtd
- * @param {'linear'|'log'} [xScale]
- * @param {number} [logFloor]
  */
 export function leadTimeAxisX(dtd, xScale = LEAD_TIME_X_SCALES.LINEAR, logFloor = 1) {
   const n = Number(dtd);
@@ -309,20 +439,7 @@ export function leadTimeAxisX(dtd, xScale = LEAD_TIME_X_SCALES.LINEAR, logFloor 
 }
 
 /**
- * Chart.js scatter datasets — one dataset per model.
- * X = dtd (or log-mapped), Y = mae or winRate×100, r scaled from n.
- *
- * @param {object[]} bubbles
- * @param {{
- *   modelIds?: string[],
- *   yMetric?: string,
- *   xScale?: string,
- *   logFloor?: number,
- *   minN?: number,
- *   hideBelowMinN?: boolean,
- *   radiusMin?: number,
- *   radiusMax?: number,
- * }} [options]
+ * Bubble / scatter chart model — MAE or win-rate vs DTD (size = n).
  */
 export function buildLeadTimeAccuracyChartModel(bubbles = [], options = {}) {
   const yMetric = options.yMetric === LEAD_TIME_Y_METRICS.WIN_RATE
@@ -363,7 +480,6 @@ export function buildLeadTimeAccuracyChartModel(bubbles = [], options = {}) {
     return radiusMin + t * (radiusMax - radiusMin);
   };
 
-  // Scatter points with `r` for pointRadius (Chart.js bubble + parsing:false ignores r).
   const datasets = modelIds.map((modelId) => {
     const rows = visible.filter((b) => b.modelId === modelId);
     return {
@@ -402,6 +518,102 @@ export function buildLeadTimeAccuracyChartModel(bubbles = [], options = {}) {
 }
 
 /**
+ * Chart.js stacked bar model — one dataset per model, categories = DTDs (high → low).
+ *
+ * @param {object[]} stacks from aggregateLeadTimeWinStacks
+ * @param {{
+ *   modelIds?: string[],
+ *   stackY?: string,
+ *   stackMode?: string,
+ *   minN?: number,
+ *   hideBelowMinN?: boolean,
+ * }} [options]
+ */
+export function buildLeadTimeWinStackChartModel(stacks = [], options = {}) {
+  const stackY = options.stackY === LEAD_TIME_STACK_Y.PAX
+    ? LEAD_TIME_STACK_Y.PAX
+    : LEAD_TIME_STACK_Y.GROUPS;
+  const stackMode = options.stackMode === LEAD_TIME_STACK_MODE.ABSOLUTE
+    ? LEAD_TIME_STACK_MODE.ABSOLUTE
+    : LEAD_TIME_STACK_MODE.SHARE;
+  const minN = Number.isFinite(Number(options.minN))
+    ? Math.max(1, Math.round(Number(options.minN)))
+    : DEFAULT_LEAD_TIME_MIN_N;
+  const hideBelowMinN = options.hideBelowMinN !== false;
+
+  const modelIds = options.modelIds?.length
+    ? options.modelIds
+    : [...new Set((stacks || []).map((s) => s.modelId))];
+
+  const visible = (stacks || []).filter((s) => {
+    if (!modelIds.includes(s.modelId)) return false;
+    if (hideBelowMinN && Number(s.n) < minN) return false;
+    return true;
+  });
+
+  const dtds = [...new Set(visible.map((s) => Number(s.dtd)))]
+    .filter((n) => Number.isFinite(n))
+    .sort((a, b) => b - a);
+
+  const byKey = new Map(visible.map((s) => [`${s.modelId}@@${s.dtd}`, s]));
+
+  const valueOf = (row) => {
+    if (!row) return 0;
+    if (stackMode === LEAD_TIME_STACK_MODE.SHARE) {
+      const share = stackY === LEAD_TIME_STACK_Y.PAX ? row.sharePax : row.shareGroups;
+      return Number.isFinite(Number(share)) ? Number(share) * 100 : 0;
+    }
+    return stackY === LEAD_TIME_STACK_Y.PAX
+      ? Number(row.winsPax) || 0
+      : Number(row.winsGroups) || 0;
+  };
+
+  const datasets = modelIds.map((modelId) => ({
+    label: modelId,
+    modelId,
+    stack: 'wins',
+    data: dtds.map((dtd) => {
+      const row = byKey.get(`${modelId}@@${dtd}`);
+      return {
+        x: String(dtd),
+        y: valueOf(row),
+        modelId,
+        dtd,
+        mae: row?.mae ?? null,
+        winRate: row?.winRate ?? null,
+        winsGroups: row?.winsGroups ?? 0,
+        winsPax: row?.winsPax ?? 0,
+        shareGroups: row?.shareGroups ?? null,
+        sharePax: row?.sharePax ?? null,
+        n: row?.n ?? 0,
+        totalGroups: row?.totalGroups ?? 0,
+        totalPax: row?.totalPax ?? 0,
+      };
+    }),
+  })).filter((ds) => ds.data.some((p) => Number(p.y) > 0 || Number(p.n) > 0));
+
+  const yLabel = stackMode === LEAD_TIME_STACK_MODE.SHARE
+    ? (stackY === LEAD_TIME_STACK_Y.PAX
+      ? 'Share of requested guests won (%)'
+      : 'Share of groups won (%)')
+    : (stackY === LEAD_TIME_STACK_Y.PAX
+      ? 'Requested guests in groups won'
+      : 'Number of groups won');
+
+  return {
+    type: 'bar',
+    labels: dtds.map(String),
+    dtds,
+    datasets,
+    stackY,
+    stackMode,
+    yLabel,
+    stacked: true,
+    max100: stackMode === LEAD_TIME_STACK_MODE.SHARE,
+  };
+}
+
+/**
  * Snapshot summary for the report strip.
  */
 export function summarizeLeadTimeAccuracy(bubbles = [], options = {}) {
@@ -409,7 +621,15 @@ export function summarizeLeadTimeAccuracy(bubbles = [], options = {}) {
   const far = [180, 120].map((dtd) => {
     const w = winners.get(dtd);
     return w
-      ? { dtd, modelId: w.modelId, mae: w.mae, winRate: w.winRate, n: w.n }
+      ? {
+        dtd,
+        modelId: w.modelId,
+        mae: w.mae,
+        winRate: w.winRate,
+        n: w.n,
+        winsGroups: w.winsGroups,
+        winsPax: w.winsPax,
+      }
       : { dtd, modelId: null, mae: null, winRate: null, n: 0 };
   });
   const modelIds = [...new Set((bubbles || []).map((b) => b.modelId))];
@@ -426,7 +646,11 @@ export default {
   buildLeadTimeAccuracyPoints,
   filterLeadTimeAccuracyPoints,
   aggregateLeadTimeBubbles,
+  aggregateLeadTimeWinStacks,
   winnerByDtd,
   buildLeadTimeAccuracyChartModel,
+  buildLeadTimeWinStackChartModel,
   summarizeLeadTimeAccuracy,
+  resolveChangeFreqBand,
+  resolveNamedRecencyBand,
 };

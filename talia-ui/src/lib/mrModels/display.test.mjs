@@ -8,16 +8,17 @@ import {
   mrModelDatasetStyle,
   MR_MODEL_SERIES_INDEX,
 } from './display.js';
-import { MR00_ID, MR01_ID, MR02_ID, SR00_ID } from './registry.js';
+import { MR00_ID, MR01_ID, MR02_ID, SR00_ID, SR01_ID } from './registry.js';
 
 test('known models map to distinct series slots', () => {
   assert.equal(MR_MODEL_SERIES_INDEX[MR00_ID], 0);
   assert.equal(MR_MODEL_SERIES_INDEX[MR01_ID], 1);
   assert.equal(MR_MODEL_SERIES_INDEX[MR02_ID], 2);
   assert.equal(MR_MODEL_SERIES_INDEX[SR00_ID], 3);
+  assert.equal(MR_MODEL_SERIES_INDEX[SR01_ID], 7);
 
-  const colors = [MR00_ID, MR01_ID, MR02_ID, SR00_ID].map((id) => getMrModelColor(id));
-  assert.equal(new Set(colors).size, 4);
+  const colors = [MR00_ID, MR01_ID, MR02_ID, SR00_ID, SR01_ID].map((id) => getMrModelColor(id));
+  assert.equal(new Set(colors).size, 5);
 });
 
 test('MR01 color is stable regardless of compare-set order', () => {

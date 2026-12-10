@@ -1,6 +1,9 @@
 /**
  * Activate a Dockview panel so chrome focus and row/data selection share one gesture.
  * Returns true when this call changed the active panel.
+ *
+ * Activation alone must never scroll-reveal a selection — panels restore
+ * remembered scroll via REPORT_ACTIVE_PANEL; see lib/selectionViewport.js.
  */
 
 const JUST_ACTIVATED_ATTR = 'data-talia-just-activated';

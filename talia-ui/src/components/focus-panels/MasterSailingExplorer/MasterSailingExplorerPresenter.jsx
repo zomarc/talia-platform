@@ -44,6 +44,13 @@ import {
   buildMasterSailingExplorerColumns,
 } from './masterSailingExplorerColumns';
 import {
+  beginExternalSelectionReveal,
+  clearExternalSelectionReveal,
+  isLocalSelectionGesture,
+  markLocalSelectionGesture,
+  shouldScrollRevealSelection,
+} from '../../../lib/selectionViewport';
+import {
   buildMseSailSelectDetail,
   resolveMseMasterCode,
   shouldEmitMseSelection,
@@ -294,6 +301,16 @@ const MasterSailingExplorerPresenter = ({
     if (processed.columns) table.setColumns(processed.columns);
   }, []);
 
+  const revealTimersRef = useRef([]);
+  const clearRevealTimers = useCallback(() => {
+    if (typeof window === 'undefined') {
+      revealTimersRef.current = [];
+      return;
+    }
+    revealTimersRef.current.forEach((id) => window.clearTimeout(id));
+    revealTimersRef.current = [];
+  }, []);
+
   const emitMasterSelection = useCallback((row, event, { fromClick = false } = {}) => {
     if (fromClick && gestureEmittedRef.current) {
       gestureEmittedRef.current = false;
@@ -304,6 +321,12 @@ const MasterSailingExplorerPresenter = ({
     const code = resolveMseMasterCode(rowData);
     if (shouldSkipDuplicateMseEmit(lastEmitRef.current, code)) return true;
     lastEmitRef.current = { code, t: Date.now() };
+    // Local click owns viewport — clear pending Link reveal + mark gesture so
+    // stale focusReferenceCode / masters refresh cannot force-scroll mid-click.
+    markLocalSelectionGesture(panelInstanceId);
+    pendingExternalDetailRef.current = null;
+    clearExternalSelectionReveal(panelInstanceId);
+    clearRevealTimers();
     selectedReferenceRef.current = code;
     if (!fromClick) gestureEmittedRef.current = true;
     const rowEl = row?.getElement?.();
@@ -317,7 +340,7 @@ const MasterSailingExplorerPresenter = ({
     const detail = buildMseSailSelectDetail(rowData);
     if (detail) emitSailSelect(detail);
     return true;
-  }, []);
+  }, [clearRevealTimers, panelInstanceId]);
   emitMasterSelectionRef.current = emitMasterSelection;
 
   const openOnlyMonthGroup = useCallback((targetGroup) => {
@@ -397,13 +420,14 @@ const MasterSailingExplorerPresenter = ({
   const rememberVisibleScroll = useCallback(() => {
     const snapshot = captureTableScroll(instanceRef.current);
     if (!snapshot.holder || snapshot.holder.clientHeight < 16) return;
-    const activeId = typeof window !== 'undefined' ? window.__taliaActivePanelId : null;
-    if (panelInstanceId && activeId && activeId !== panelInstanceId) return;
+    // Sidebar MSE stays visible while another Dockview report is active — still
+    // record scroll so activate+click does not jump back to a stale offset.
+    // Only ignore collapsed/zero hosts (true inactive tab content).
     const host = instanceRef.current?.element;
     const hostHeight = host?.getBoundingClientRect?.()?.height ?? 0;
     if (hostHeight <= 1) return;
     lastVisibleScrollRef.current = { top: snapshot.top, left: snapshot.left };
-  }, [panelInstanceId]);
+  }, []);
   rememberVisibleScrollRef.current = rememberVisibleScroll;
 
   const openGroupsForReference = useCallback((table, referenceCode) => {
@@ -426,6 +450,11 @@ const MasterSailingExplorerPresenter = ({
     const table = instanceRef.current;
     const referenceCode = selectedReferenceRef.current;
     if (!table || !tableBuiltRef.current || !referenceCode) {
+      applyReferenceHighlight();
+      return false;
+    }
+    // Local activate+select must never yank the viewport to the clicked row.
+    if (isLocalSelectionGesture(panelInstanceId)) {
       applyReferenceHighlight();
       return false;
     }
@@ -463,18 +492,25 @@ const MasterSailingExplorerPresenter = ({
       });
     }
     return true;
-  }, [applyReferenceHighlight, openGroupsForReference]);
+  }, [applyReferenceHighlight, openGroupsForReference, panelInstanceId]);
 
   /** External link/select — open groups and keep retrying until the row is on screen. */
   const revealSelectedMasterSoon = useCallback(() => {
+    if (isLocalSelectionGesture(panelInstanceId)) {
+      applyReferenceHighlight();
+      return;
+    }
+    clearRevealTimers();
     if (revealSelectedMaster()) return;
     if (typeof window === 'undefined') return;
-    const timers = [50, 120, 250].map((ms) => window.setTimeout(() => {
+    revealTimersRef.current = [50, 120, 250].map((ms) => window.setTimeout(() => {
+      if (isLocalSelectionGesture(panelInstanceId)) {
+        applyReferenceHighlight();
+        return;
+      }
       revealSelectedMaster();
     }, ms));
-    // Stash for cleanup only when called from effects; fire-and-forget from event handlers is fine.
-    void timers;
-  }, [revealSelectedMaster]);
+  }, [applyReferenceHighlight, clearRevealTimers, panelInstanceId, revealSelectedMaster]);
 
   const restoreViewportAfterShow = useCallback(() => {
     const apply = () => {
@@ -499,12 +535,24 @@ const MasterSailingExplorerPresenter = ({
 
   const afterTableDataRefresh = useCallback((refreshPromise) => {
     const apply = () => {
-      if (selectedReferenceRef.current) {
+      // Only scroll-reveal for pending external Link. Local selection keeps viewport.
+      if (shouldScrollRevealSelection({
+        pendingExternal: pendingExternalDetailRef.current,
+        panelInstanceId,
+      })) {
         revealSelectedMasterSoon();
         return;
       }
-      if (viewMode === 'nested') {
+      applyReferenceHighlight();
+      // Never collapse months back to "first only" after the user has scrolled —
+      // that jumps the viewport to the top and hides the clicked row.
+      if (
+        !didApplyInitialGroupOpenRef.current
+        && !selectedReferenceRef.current
+        && viewMode === 'nested'
+      ) {
         openFirstMonthOnlyRef.current?.();
+        didApplyInitialGroupOpenRef.current = true;
       }
     };
     if (refreshPromise && typeof refreshPromise.then === 'function') {
@@ -512,7 +560,7 @@ const MasterSailingExplorerPresenter = ({
       return;
     }
     window.requestAnimationFrame(apply);
-  }, [revealSelectedMasterSoon, viewMode]);
+  }, [applyReferenceHighlight, panelInstanceId, revealSelectedMasterSoon, viewMode]);
   afterTableDataRefreshRef.current = afterTableDataRefresh;
   applyGroupDepthRef.current = applyGroupDepth;
   collapseAllGroupsRef.current = collapseAllGroups;
@@ -554,21 +602,40 @@ const MasterSailingExplorerPresenter = ({
     return null;
   }, []);
 
-  /** Keep pending until the master row is actually visible and scrolled into view. */
-  const tryRevealPendingOrSelected = useCallback(() => {
+  /**
+   * Scroll-reveal only while an external Link/hydrate is pending.
+   * Having a selectedReference alone must not yank the viewport (local click /
+   * panel activate race). forceReveal is ignored during a local gesture.
+   */
+  const tryRevealPendingOrSelected = useCallback((options = {}) => {
     const pending = pendingExternalDetailRef.current;
     if (pending) {
       const code = resolveIncomingReference(pending);
       if (code) selectedReferenceRef.current = code;
     }
+    if (!shouldScrollRevealSelection({
+      pendingExternal: pendingExternalDetailRef.current,
+      forceReveal: options.forceReveal === true,
+      panelInstanceId,
+    })) {
+      applyReferenceHighlight();
+      return false;
+    }
     if (!selectedReferenceRef.current) return false;
     if (revealSelectedMaster()) {
       pendingExternalDetailRef.current = null;
+      clearExternalSelectionReveal(panelInstanceId);
       return true;
     }
     revealSelectedMasterSoon();
     return false;
-  }, [resolveIncomingReference, revealSelectedMaster, revealSelectedMasterSoon]);
+  }, [
+    applyReferenceHighlight,
+    panelInstanceId,
+    resolveIncomingReference,
+    revealSelectedMaster,
+    revealSelectedMasterSoon,
+  ]);
 
   /**
    * Live external link only: widen DATE once, then select/reveal.
@@ -578,6 +645,7 @@ const MasterSailingExplorerPresenter = ({
     if (!detail || typeof detail !== 'object') return;
     // Stay pending until reveal succeeds (row may appear after DATE widen / pin-fetch).
     pendingExternalDetailRef.current = detail;
+    beginExternalSelectionReveal(panelInstanceId, detail);
     if (widen) {
       const sailDate = extractSelectionSailDate(detail);
       if (sailDate) ensureGlobalDateWindowIncludes(sailDate);
@@ -585,7 +653,7 @@ const MasterSailingExplorerPresenter = ({
     const referenceCode = resolveIncomingReference(detail);
     if (referenceCode) selectedReferenceRef.current = referenceCode;
     tryRevealPendingOrSelected();
-  }, [resolveIncomingReference, tryRevealPendingOrSelected]);
+  }, [panelInstanceId, resolveIncomingReference, tryRevealPendingOrSelected]);
 
   // Stable bus listeners — do not rebind (or re-ensure) when masters refresh.
   useEffect(() => {
@@ -596,6 +664,7 @@ const MasterSailingExplorerPresenter = ({
         const referenceCode = resolveIncomingReference(detail);
         if (!referenceCode) return;
         pendingExternalDetailRef.current = null;
+        clearExternalSelectionReveal(panelInstanceId);
         selectedReferenceRef.current = referenceCode;
         applyReferenceHighlight();
         return;
@@ -608,6 +677,7 @@ const MasterSailingExplorerPresenter = ({
     };
     const handleClear = () => {
       pendingExternalDetailRef.current = null;
+      clearExternalSelectionReveal(panelInstanceId);
       selectedReferenceRef.current = null;
       applyReferenceHighlight();
     };
@@ -623,7 +693,7 @@ const MasterSailingExplorerPresenter = ({
       window.removeEventListener(GROUP_SELECT_EVENT, handleGroupSelect);
       window.removeEventListener(GROUP_CLEAR_EVENT, handleClear);
     };
-  }, [acceptExternalSelection, applyReferenceHighlight, resolveIncomingReference]);
+  }, [acceptExternalSelection, applyReferenceHighlight, panelInstanceId, resolveIncomingReference]);
 
   // One-shot hydrate from last bus events. Do not widen here — that belongs to
   // live Link only; remount must not fight the user's StatusBar DATE choice.
@@ -645,33 +715,52 @@ const MasterSailingExplorerPresenter = ({
     acceptExternalSelection(persistedDetail, { widen: false });
   }, [acceptExternalSelection, resolveIncomingReference]);
 
+  // Last focus code we force-revealed — never re-force on masters refresh alone.
+  const lastFocusRevealCodeRef = useRef(null);
+
   // Container resolved a linked master — adopt and reveal (ship-level follow).
+  // Depend on focusReferenceCode / linkFollow.state only — NOT masters — so a
+  // local click + data refresh cannot re-force-scroll to a stale linked sail.
   useEffect(() => {
     if (linkFollow?.state === 'unavailable') {
       pendingExternalDetailRef.current = null;
+      clearExternalSelectionReveal(panelInstanceId);
+      lastFocusRevealCodeRef.current = null;
       // Do not keep a stale MSE row highlighted as if the Link landed.
       selectedReferenceRef.current = null;
       applyReferenceHighlight();
       return;
     }
-    if (!focusReferenceCode) return;
-    pendingExternalDetailRef.current = null;
+    if (!focusReferenceCode) {
+      lastFocusRevealCodeRef.current = null;
+      return;
+    }
     selectedReferenceRef.current = focusReferenceCode;
-    tryRevealPendingOrSelected();
+    pendingExternalDetailRef.current = {
+      sail_code: focusReferenceCode,
+      reference_sail_code: focusReferenceCode,
+      selection_origin: 'mse-link-follow',
+    };
+    beginExternalSelectionReveal(panelInstanceId, pendingExternalDetailRef.current);
+    if (lastFocusRevealCodeRef.current === focusReferenceCode) {
+      // Same external key — wait for masters via the pending-only effect below.
+      return;
+    }
+    lastFocusRevealCodeRef.current = focusReferenceCode;
+    tryRevealPendingOrSelected({ forceReveal: true });
   }, [
     applyReferenceHighlight,
     focusReferenceCode,
     linkFollow?.state,
-    masters,
+    panelInstanceId,
     tryRevealPendingOrSelected,
   ]);
 
-  // After DATE widen / pin-fetch / criteria refilter: resolve pending and reveal.
-  // Do not call ensure here — user DATE changes must stick.
+  // After DATE widen / pin-fetch / criteria refilter: resolve pending only.
+  // Do not scroll to a local selection on every masters refresh.
   useEffect(() => {
-    if (focusReferenceCode) return;
     tryRevealPendingOrSelected();
-  }, [focusReferenceCode, masters, tryRevealPendingOrSelected]);
+  }, [masters, tryRevealPendingOrSelected]);
 
   useEffect(() => {
     const onCriteria = () => {
@@ -705,7 +794,13 @@ const MasterSailingExplorerPresenter = ({
     const onActivePanel = (event) => {
       const activeId = event?.detail?.activePanelId || window.__taliaActivePanelId || null;
       if (!panelInstanceId || !activeId || activeId !== panelInstanceId) return;
+      // Activate keeps remembered scroll only — never scroll-reveal selection.
       restoreViewportAfterShowRef.current?.();
+      if (typeof window === 'undefined') return;
+      window.requestAnimationFrame(() => {
+        restoreViewportAfterShowRef.current?.();
+        applyReferenceHighlightRef.current?.();
+      });
     };
     window.addEventListener(REPORT_ACTIVE_PANEL_EVENT, onActivePanel);
 
@@ -908,7 +1003,12 @@ const MasterSailingExplorerPresenter = ({
         ? table.updateData(nextRows)
         : table.replaceData(nextRows);
       const apply = () => {
-        if (selectedReferenceRef.current) {
+        // Preserve the user's scroll on ordinary data refresh. Pending external
+        // Link still goes through afterTableDataRefresh → reveal.
+        if (shouldScrollRevealSelection({
+          pendingExternal: pendingExternalDetailRef.current,
+          panelInstanceId,
+        })) {
           afterTableDataRefreshRef.current?.();
           return;
         }
@@ -931,7 +1031,7 @@ const MasterSailingExplorerPresenter = ({
         suppressClearOnRefreshRef.current = false;
       }, 0);
     }
-  }, [displayRows, viewMode]);
+  }, [displayRows, panelInstanceId, viewMode]);
 
   useEffect(() => {
     if (!instanceRef.current) return;

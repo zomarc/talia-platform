@@ -207,6 +207,8 @@ function DashboardSidebar({
     setCalloutsVisible,
     chartLegendsVisible,
     setChartLegendsVisible,
+    dtdDepartureLeft,
+    setDtdDepartureLeft,
     gameSoundEnabled,
     setGameSoundEnabled,
     defaultDisplayCurrency,
@@ -216,6 +218,7 @@ function DashboardSidebar({
     appearanceDbLoaded,
     appearanceProfiles,
     activeAppearanceProfileId,
+    setActiveAppearanceProfileId,
     applyAppearanceProfile,
     saveAppearanceProfile,
     appearanceStyleSelectOptions,
@@ -1443,6 +1446,23 @@ function DashboardSidebar({
               <div className="dashboard-form-hint">Matches the Legends toggle in the top header visibility menu.</div>
             </div>
             <div className="dashboard-form-group">
+              <label className="dashboard-form-label" htmlFor="talia-dtd-time-direction">
+                Time direction (DTD)
+              </label>
+              <select
+                id="talia-dtd-time-direction"
+                className="dashboard-form-input"
+                value={dtdDepartureLeft !== false ? 'left' : 'right'}
+                onChange={(event) => setDtdDepartureLeft(event.target.value === 'left')}
+              >
+                <option value="left">Departure (0) on the left</option>
+                <option value="right">Departure (0) on the right</option>
+              </select>
+              <div className="dashboard-form-hint">
+                Applies to all lead-time / DTD charts (Retrospect, Lead-Time Accuracy, Driver Analysis).
+              </div>
+            </div>
+            <div className="dashboard-form-group">
               <label className="dashboard-form-label">Game Sound</label>
               <label className="dashboard-form-checkbox">
                 <input
@@ -1529,14 +1549,26 @@ function DashboardSidebar({
                 <label className="dashboard-form-label">Appearance Profile (Admin)</label>
                 <select
                   className="dashboard-form-input"
-                  value={activeAppearanceProfileId || ''}
+                  value={
+                    activeAppearanceProfileId
+                    && appearanceProfiles.some((p) => p.id === activeAppearanceProfileId)
+                      ? activeAppearanceProfileId
+                      : ''
+                  }
                   onChange={(event) => {
                     const nextId = event.target.value;
-                    if (!nextId) return;
+                    if (!nextId) {
+                      setActiveAppearanceProfileId('');
+                      return;
+                    }
                     applyAppearanceProfile(nextId);
                   }}
                 >
-                  <option value="">Select profile...</option>
+                  <option value="">
+                    {appearanceProfiles.length
+                      ? `None — palette “${mergedTaliaUiThemes?.[bgColor]?.label || bgColor || 'current'}”`
+                      : 'No saved profiles yet'}
+                  </option>
                   {appearanceProfiles.map((profile) => (
                     <option key={profile.id} value={profile.id}>
                       {profile.name}
@@ -1587,7 +1619,13 @@ function DashboardSidebar({
                     Update Selected
                   </button>
                 </div>
-                <div className="dashboard-form-hint">Admins can save/update named appearance profiles. Selecting a profile applies it globally.</div>
+                <div className="dashboard-form-hint">
+                  Named presets only. The live theme is <strong>Style / theme</strong> above
+                  {appearanceDbLoaded
+                    ? ` (now: ${mergedTaliaUiThemes?.[bgColor]?.label || bgColor || '—'})`
+                    : ' (loading…)'}
+                  . Save As New stores the current knobs as a profile.
+                </div>
               </div>
             )}
           </div>

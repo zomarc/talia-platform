@@ -33,6 +33,8 @@ import usePanelRefreshGate from '../usePanelRefreshGate';
 import useReportPanelLoading from '../useReportPanelLoading';
 import sourceAvailability, {
   DEFAULT_REQUIRED_SOURCES,
+  SOURCE_IDS,
+  humanizeSourceFailure,
 } from '../../services/sourceAvailabilityService';
 
 const GRAPHQL_URL = '/api/graphql';
@@ -597,12 +599,12 @@ export const useTableDataWithContext = ({
     } catch (gateError) {
       if (generation !== fetchGenerationRef.current) return;
       setLoading(false);
-      setError(gateError instanceof Error
-        ? gateError
-        : new Error(
-          sourceAvailability.getUnavailableMessage(sources)
-          || 'Required data source unavailable — refresh skipped.'
-        ));
+      const gateMessage = sourceAvailability.getUnavailableMessage(sources)
+        || humanizeSourceFailure(gateError)
+        || 'Required data source unavailable — refresh skipped.';
+      const friendly = new Error(gateMessage);
+      friendly.code = gateError?.code || 'SOURCE_UNAVAILABLE';
+      setError(friendly);
       return;
     }
 
@@ -683,6 +685,7 @@ export const useTableDataWithContext = ({
             }
 
             const loadedData = result.data?.tableData || [];
+            sourceAvailability.reportSuccess(SOURCE_IDS.TALIA_GRAPHQL, 'Fetch OK.');
             if (trackQueryFn) {
               trackQueryFn({ data: loadedData });
             }
@@ -695,10 +698,29 @@ export const useTableDataWithContext = ({
             }
             return loadedData;
           } catch (error) {
+            const text = String(error?.message || error || '').toLowerCase();
+            const transport = (
+              text === 'failed to fetch'
+              || text.includes('networkerror')
+              || text.includes('load failed')
+              || text.includes('timeout')
+              || text.includes('timed out')
+              || /^http 5\d\d/.test(text)
+            );
+            if (transport) {
+              sourceAvailability.reportFailure(
+                SOURCE_IDS.TALIA_GRAPHQL,
+                humanizeSourceFailure(error)
+              );
+            }
             if (trackQueryFn) {
               trackQueryFn({ error });
             }
-            throw error;
+            const friendly = new Error(
+              transport ? humanizeSourceFailure(error) : (error?.message || String(error))
+            );
+            friendly.cause = error;
+            throw friendly;
           } finally {
             inflightRequestCache.delete(requestKey);
           }

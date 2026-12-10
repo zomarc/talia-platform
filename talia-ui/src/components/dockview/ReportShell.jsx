@@ -9,6 +9,7 @@ import {
   panelLoadingEventMatches,
 } from "../../services/panelLoadingState";
 import { activateDockviewPanel, replayClickAfterActivate } from "../../lib/activateDockviewPanel";
+import { markLocalSelectionGesture } from "../../lib/selectionViewport";
 import { useReportShellOptions } from "../../hooks/useReportShellOptions";
 import { PanelShellProvider, usePanelShell } from "../../contexts/PanelShellContext";
 import { resolveUserGuide } from "../../lib/userGuideCatalog.js";
@@ -51,11 +52,14 @@ const ReportShellChrome = ({ report, panelInstanceId, panelApi = null, children 
   }, [panelInstanceId, report?.panelId]);
 
   // One gesture = activate this report + interact with its data (row/chart click).
+  // Mark the local selection window on every content pointerdown so Tabulator
+  // layout refreshes cannot yank scroll / wipe highlight mid-click.
   useEffect(() => {
     const node = shellRef.current;
     if (!node) return undefined;
     const onPointerDownCapture = (event) => {
       if (event.button !== 0) return;
+      markLocalSelectionGesture(panelInstanceId);
       const becameActive = activateDockviewPanel(panelApi || panelInstanceId, {
         panelInstanceId,
         shell: node,

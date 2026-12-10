@@ -19,6 +19,10 @@ import {
 } from '../../../lib/tabulatorReferenceSelection';
 import { clipAnchorRectToViewport } from '../../../lib/clipAnchorRect';
 import { formatDayMonYy } from '../../../lib/dateFormat';
+import {
+  clearExternalSelectionReveal,
+  shouldScrollRevealSelection,
+} from '../../../lib/selectionViewport';
 import ReportSnapshot from '../../shared/ReportSnapshot';
 import ReportProvenance from '../../shared/ReportProvenance';
 import ReportDataDetails from '../../shared/ReportDataDetails';
@@ -334,6 +338,11 @@ const GroupsExplorerPresenter = ({
   const scrollSelectedIntoView = (table) => {
     const key = selectedGroupKeyRef.current;
     if (!table || !key) return false;
+    // Local activate+select keeps viewport; only external Link may reveal.
+    if (!shouldScrollRevealSelection({ panelInstanceId })) {
+      refreshReferenceRowClasses(table, isFocusRow);
+      return false;
+    }
     const rowsNow = typeof table.getRows === 'function' ? (table.getRows() || []) : [];
     let match = rowsNow.find((row) => {
       const data = row?.getData?.() || {};
@@ -347,6 +356,7 @@ const GroupsExplorerPresenter = ({
         try {
           table.scrollToRow?.(idx, 'center', false);
           refreshReferenceRowClasses(table, isFocusRow);
+          clearExternalSelectionReveal(panelInstanceId);
           return true;
         } catch {
           /* fall through */
@@ -367,6 +377,7 @@ const GroupsExplorerPresenter = ({
       reveal();
     }
     refreshReferenceRowClasses(table, isFocusRow);
+    clearExternalSelectionReveal(panelInstanceId);
     return true;
   };
 
@@ -384,8 +395,8 @@ const GroupsExplorerPresenter = ({
         const scroll = captureTableScroll(table);
         table.setColumns(columns);
         const refresh = table.replaceData(rows);
-        if (key) {
-          // Keep the linked/selected row visible — do not restore prior scroll.
+        if (key && shouldScrollRevealSelection({ panelInstanceId })) {
+          // External Link — reveal selected row (do not restore prior scroll).
           const finish = () => {
             if (cancelled) return;
             refreshReferenceRowClasses(table, isFocusRow);
@@ -398,6 +409,11 @@ const GroupsExplorerPresenter = ({
           Promise.resolve(refresh).then(finish).catch(finish);
         } else {
           afterTabulatorDataRefresh(table, refresh, scroll);
+          Promise.resolve(refresh).then(() => {
+            if (!cancelled) refreshReferenceRowClasses(table, isFocusRow);
+          }).catch(() => {
+            if (!cancelled) refreshReferenceRowClasses(table, isFocusRow);
+          });
         }
         return;
       }
@@ -416,6 +432,7 @@ const GroupsExplorerPresenter = ({
         rowFormatter: chainRowFormatters(createReferenceRowFormatter(isFocusRow)),
       }));
       unbindSelectionRef.current = bindTabulatorRowSelectionHandlers(instanceRef.current, {
+        panelInstanceId,
         onSelect: (data) => onSelectGroupRef.current?.(data),
       });
       instanceRef.current.on('rowMouseEnter', (_event, row) => {
@@ -440,7 +457,7 @@ const GroupsExplorerPresenter = ({
       instanceRef.current.on('rowMouseLeave', () => {
         setHoverPreview(null);
       });
-      if (selectedGroupKeyRef.current) {
+      if (selectedGroupKeyRef.current && shouldScrollRevealSelection({ panelInstanceId })) {
         window.requestAnimationFrame(() => scrollSelectedIntoView(instanceRef.current));
         window.setTimeout(() => scrollSelectedIntoView(instanceRef.current), 80);
       }
@@ -460,6 +477,10 @@ const GroupsExplorerPresenter = ({
       restoreTableScrollSoon(scroll);
       return undefined;
     }
+    if (!shouldScrollRevealSelection({ panelInstanceId })) {
+      restoreTableScrollSoon(scroll);
+      return undefined;
+    }
     scrollSelectedIntoView(table);
     const timers = [];
     if (typeof window !== 'undefined') {
@@ -470,7 +491,7 @@ const GroupsExplorerPresenter = ({
     return () => {
       timers.forEach((id) => window.clearTimeout(id));
     };
-  }, [selectedGroupKey, rows]);
+  }, [panelInstanceId, selectedGroupKey, rows]);
 
   useEffect(() => () => {
     unbindSelectionRef.current?.();

@@ -2,6 +2,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { initTabulator, getTabulatorOptions } from '../../../lib/tabulatorConfig';
 import { formatDayMon } from '../../../lib/dateFormat';
 import { useReportShellOptions } from '../../../hooks/useReportShellOptions';
+import {
+  clearExternalSelectionReveal,
+  shouldScrollRevealSelection,
+} from '../../../lib/selectionViewport';
 import { filterDayRowsByScope, scopeNeedsGroupExpansion } from './shipDayBerthTransform';
 import { ReportTableOrRecord } from '../../shared/ReportRecordForm';
 
@@ -196,10 +200,13 @@ const ShipDayBerthPresenter = ({
     maxDepth: GROUP_MAX_DEPTH,
   }), []);
 
-  // Focus the linked scope: open ship/month groups and scroll voyage days into view.
-  const focusSelectedScope = useCallback(() => {
+  // Focus the linked scope: open ship/month groups; scroll only on external follow.
+  const focusSelectedScope = useCallback((options = {}) => {
     const table = instanceRef.current;
     if (!table || !tableBuiltRef.current || !isNestedView || !scopeNeedsGroupExpansion(selectedScope)) return;
+
+    const allowScroll = options.scroll !== false
+      && shouldScrollRevealSelection({ panelInstanceId });
 
     const run = () => {
       const shipGroups = table.getGroups?.() || [];
@@ -236,22 +243,26 @@ const ShipDayBerthPresenter = ({
         });
       });
 
-      if (firstVoyageKey) {
+      if (allowScroll && firstVoyageKey) {
         try { table.scrollToRow(firstVoyageKey, 'top', false); } catch { /* noop */ }
+        clearExternalSelectionReveal(panelInstanceId);
       }
     };
 
     window.requestAnimationFrame(run);
-  }, [isNestedView, scopeShipCode, selectedScope, voyageSailCodes]);
+  }, [isNestedView, panelInstanceId, scopeShipCode, selectedScope, voyageSailCodes]);
 
   const afterTableDataRefresh = useCallback((refreshPromise) => {
-    const apply = () => focusSelectedScope();
+    // Data refresh keeps group expansion; scroll only while external reveal is pending.
+    const apply = () => focusSelectedScope({
+      scroll: shouldScrollRevealSelection({ panelInstanceId }),
+    });
     if (refreshPromise && typeof refreshPromise.then === 'function') {
       refreshPromise.then(apply).catch(apply);
       return;
     }
     window.requestAnimationFrame(apply);
-  }, [focusSelectedScope]);
+  }, [focusSelectedScope, panelInstanceId]);
 
   useEffect(() => {
     let cancelled = false;

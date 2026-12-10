@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
-# Install / start durable laptop demo presenter (preview :4173 + ngrok → taliahub.com).
-# Survives Cursor agent shells; keeps https://dev.taliahub.com pointed at this machine.
+# Laptop demo presenter (preview :4173 + ngrok → taliahub.com).
+#
+# Default posture (Dec 2026): DISABLED. Local + MVP are the active paths;
+# ngrok/taliahub is opt-in only (ENABLE_NGROK_DEMO=1) because a suspended
+# tunnel + KeepAlive agents caused sticky local UI failures.
+#
+#   stop|disable  — unload agents, kill processes, remove KeepAlive plists
+#   start         — requires ENABLE_NGROK_DEMO=1
+#   status        — show agent / port state
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -71,24 +78,30 @@ bootstrap() {
   launchctl kickstart -k "gui/${UID_NUM}/$(basename "$plist" .plist)" 2>/dev/null || true
 }
 
-ACTION="${1:-start}"
+ACTION="${1:-status}"
+
+disable_agents() {
+  local reason="${1:-Stopping durable demo presenter (preview + ngrok)...}"
+  echo "$reason"
+  bootout "$PREVIEW_LABEL"
+  bootout "$NGROK_LABEL"
+  rm -f "$PREVIEW_PLIST" "$NGROK_PLIST"
+  # Also clear any stray listeners started outside launchd
+  pids=$( { lsof -nP -iTCP:"${PUBLIC_PORT}" -sTCP:LISTEN -t 2>/dev/null || true; } | tr '\n' ' ')
+  if [[ -n "${pids// /}" ]]; then
+    # shellcheck disable=SC2086
+    kill $pids 2>/dev/null || true
+    sleep 1
+    # shellcheck disable=SC2086
+    kill -9 $pids 2>/dev/null || true
+  fi
+  pkill -f "ngrok .*${DOMAIN}" 2>/dev/null || true
+  echo "Disabled (agents unloaded, KeepAlive plists removed)."
+}
 
 case "$ACTION" in
-  stop)
-    echo "Stopping durable demo presenter (preview + ngrok)..."
-    bootout "$PREVIEW_LABEL"
-    bootout "$NGROK_LABEL"
-    # Also clear any stray listeners started outside launchd
-    pids=$( { lsof -nP -iTCP:"${PUBLIC_PORT}" -sTCP:LISTEN -t 2>/dev/null || true; } | tr '\n' ' ')
-    if [[ -n "${pids// /}" ]]; then
-      # shellcheck disable=SC2086
-      kill $pids 2>/dev/null || true
-      sleep 1
-      # shellcheck disable=SC2086
-      kill -9 $pids 2>/dev/null || true
-    fi
-    pkill -f "ngrok .*${DOMAIN}" 2>/dev/null || true
-    echo "Stopped."
+  stop|disable)
+    disable_agents
     ;;
   status)
     echo "Preview agent:"
@@ -96,10 +109,15 @@ case "$ACTION" in
     echo "ngrok agent:"
     launchctl print "gui/${UID_NUM}/${NGROK_LABEL}" 2>&1 | head -20 || echo "  (not loaded)"
     curl -sS -o /dev/null -w "local :${PUBLIC_PORT} HTTP %{http_code}\n" --max-time 2 "http://127.0.0.1:${PUBLIC_PORT}/" || echo "local :${PUBLIC_PORT} down"
-    curl -sSI --max-time 8 -u "${NGROK_BASIC_USER:-talia}:${NGROK_BASIC_PASS:-dev2025tal}" \
-      "${PUBLIC_DEV_URL:-https://dev.taliahub.com}/" 2>/dev/null | awk 'NR==1 || tolower($0) ~ /x-taliahub-gateway/'
+    echo "Note: ngrok/taliahub demo path is disabled by default (local + MVP only)."
     ;;
-  start|restart|*)
+  start|restart)
+    if [[ "${ENABLE_NGROK_DEMO:-}" != "1" ]]; then
+      echo "Refusing to start ngrok/taliahub demo presenter." >&2
+      echo "Active paths are local (vite :5173) and MVP. To opt in:" >&2
+      echo "  ENABLE_NGROK_DEMO=1 ${ROOT_DIR}/scripts/install-demo-presenter.sh start" >&2
+      exit 1
+    fi
     if [[ ! -f "${ROOT_DIR}/talia-ui/dist/index.html" ]]; then
       echo "Building UI preview bundle first..."
       (cd "${ROOT_DIR}/talia-ui" && VITE_ENABLE_DEV_MODE=true npm run build >/tmp/talia-ui-preview-build.log 2>&1) \
@@ -138,6 +156,11 @@ case "$ACTION" in
     echo "  Preview: :${PUBLIC_PORT}  (agent ${PREVIEW_LABEL})"
     echo "  Tunnel:  ${DOMAIN} → :${PUBLIC_PORT}  (agent ${NGROK_LABEL})"
     echo "  Discuss: ${PUBLIC_DEV_URL:-https://dev.taliahub.com}"
-    echo "  Stop:    ${ROOT_DIR}/scripts/install-demo-presenter.sh stop"
+    echo "  Stop:    ${ROOT_DIR}/scripts/install-demo-presenter.sh disable"
+    ;;
+  *)
+    echo "Usage: $0 {status|disable|stop|start|restart}" >&2
+    echo "  start requires ENABLE_NGROK_DEMO=1" >&2
+    exit 1
     ;;
 esac

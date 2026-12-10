@@ -1,5 +1,5 @@
 /**
- * MR Lead-Time Accuracy — model bubbles vs days-to-departure (D024).
+ * MR Lead-Time Accuracy — model win stacks vs days-to-departure (D024).
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -18,12 +18,17 @@ import {
 import { useReportShellOptions } from '../../../hooks/useReportShellOptions';
 import {
   ACCURACY_DTD_CHECKPOINTS,
+  DEFAULT_LEAD_TIME_BUBBLE_Y,
+  DEFAULT_LEAD_TIME_CHART_VIEW,
   DEFAULT_LEAD_TIME_MIN_N,
+  DEFAULT_LEAD_TIME_STACK_MODE,
+  DEFAULT_LEAD_TIME_STACK_Y,
   DEFAULT_LEAD_TIME_X_SCALE,
-  DEFAULT_LEAD_TIME_Y_METRIC,
   LEAD_TIME_MODEL_IDS,
+  LEAD_TIME_STACK_MODE,
+  LEAD_TIME_STACK_Y,
   SIZE_BANDS,
-  aggregateLeadTimeBubbles,
+  aggregateLeadTimeWinStacks,
   buildLeadTimeAccuracyPoints,
   flagOutlierGroupIds,
   filterPointsExcludingOutlierGroups,
@@ -60,6 +65,7 @@ const PATH_QUERY = `
         requestedGuests
         namedGuests
         sourceMr
+        changeDays
         cancelled
       }
     }
@@ -117,14 +123,19 @@ const MrLeadTimeAccuracyContainer = ({ panelInstanceId, panelComponentId }) => {
   const [rawPoints, setRawPoints] = useState([]);
   const [scoreBusy, setScoreBusy] = useState(false);
 
-  const [yMetric, setYMetric] = useState(DEFAULT_LEAD_TIME_Y_METRIC);
+  const [chartView, setChartView] = useState(DEFAULT_LEAD_TIME_CHART_VIEW);
+  const [stackY, setStackY] = useState(DEFAULT_LEAD_TIME_STACK_Y);
+  const [stackMode, setStackMode] = useState(DEFAULT_LEAD_TIME_STACK_MODE);
+  const [bubbleY, setBubbleY] = useState(DEFAULT_LEAD_TIME_BUBBLE_Y);
   const [xScale, setXScale] = useState(DEFAULT_LEAD_TIME_X_SCALE);
   const [minN, setMinN] = useState(DEFAULT_LEAD_TIME_MIN_N);
   const [sizeBands, setSizeBands] = useState([]);
   const [outcomeCloseness, setOutcomeCloseness] = useState([]);
+  const [changeFreqBands, setChangeFreqBands] = useState([]);
+  const [namedRecencyBands, setNamedRecencyBands] = useState([]);
   const [groupTypes, setGroupTypes] = useState([]);
   const [modelIds, setModelIds] = useState([...LEAD_TIME_MODEL_IDS]);
-  const [selectedBubble, setSelectedBubble] = useState(null);
+  const [selectedBar, setSelectedBar] = useState(null);
   const [excludeOutliersLocal, setExcludeOutliersLocal] = useState(null);
 
   const { excludeMrOutliers: excludeMrOutliersView } = useReportShellOptions(
@@ -229,12 +240,17 @@ const MrLeadTimeAccuracyContainer = ({ panelInstanceId, panelComponentId }) => {
         forwardGroups.map((g) => [String(g.groupId), g])
       );
       setSeriesList(
-        rows.filter(Boolean).map((series) => ({
-          ...series,
-          meta: metaById[String(series.groupId)] || {},
-          shipCode: metaById[String(series.groupId)]?.shipCode || null,
-          groupType: metaById[String(series.groupId)]?.groupType || null,
-        }))
+        rows.filter(Boolean).map((series) => {
+          const meta = metaById[String(series.groupId)] || {};
+          return {
+            ...series,
+            meta,
+            shipCode: meta.shipCode || null,
+            groupType: meta.groupType || null,
+            changeDays: meta.changeDays,
+            cancelled: Boolean(meta.cancelled),
+          };
+        })
       );
       setSeriesLoading(false);
     })();
@@ -325,21 +341,35 @@ const MrLeadTimeAccuracyContainer = ({ panelInstanceId, panelComponentId }) => {
     outlierGroupIds,
   }), [excludeOutliers, outlierGroupIds, rawPoints]);
 
-  const bubbles = useMemo(() => aggregateLeadTimeBubbles(filteredPoints, {
+  const handleStackY = useCallback((next) => {
+    setStackY(next);
+    // Defaults: share for groups (Excel), absolute for pax (large groups visible).
+    setStackMode(
+      next === LEAD_TIME_STACK_Y.PAX
+        ? LEAD_TIME_STACK_MODE.ABSOLUTE
+        : LEAD_TIME_STACK_MODE.SHARE
+    );
+  }, []);
+
+  const stacks = useMemo(() => aggregateLeadTimeWinStacks(filteredPoints, {
     sizeBands,
     groupTypes,
     modelIds,
     outcomeCloseness,
+    changeFreqBands,
+    namedRecencyBands,
     dateFrom: effectiveFrom,
     dateTo: effectiveTo,
     minN,
   }), [
+    changeFreqBands,
     effectiveFrom,
     effectiveTo,
     filteredPoints,
     groupTypes,
     minN,
     modelIds,
+    namedRecencyBands,
     outcomeCloseness,
     sizeBands,
   ]);
@@ -374,10 +404,16 @@ const MrLeadTimeAccuracyContainer = ({ panelInstanceId, panelComponentId }) => {
     >
       <MrLeadTimeAccuracyPresenter
         path={path}
-        bubbles={bubbles}
+        stacks={stacks}
         seriesLoading={seriesLoading || scoreBusy}
-        yMetric={yMetric}
-        onYMetric={setYMetric}
+        chartView={chartView}
+        onChartView={setChartView}
+        stackY={stackY}
+        onStackY={handleStackY}
+        stackMode={stackMode}
+        onStackMode={setStackMode}
+        bubbleY={bubbleY}
+        onBubbleY={setBubbleY}
         xScale={xScale}
         onXScale={setXScale}
         minN={minN}
@@ -390,13 +426,17 @@ const MrLeadTimeAccuracyContainer = ({ panelInstanceId, panelComponentId }) => {
         sizeBandOptions={SIZE_BANDS}
         outcomeCloseness={outcomeCloseness}
         onOutcomeCloseness={setOutcomeCloseness}
+        changeFreqBands={changeFreqBands}
+        onChangeFreqBands={setChangeFreqBands}
+        namedRecencyBands={namedRecencyBands}
+        onNamedRecencyBands={setNamedRecencyBands}
         groupTypes={groupTypes}
         onGroupTypes={setGroupTypes}
         groupTypeOptions={availableGroupTypes}
         modelIds={modelIds}
         onModelIds={setModelIds}
-        selectedBubble={selectedBubble}
-        onSelectBubble={setSelectedBubble}
+        selectedBar={selectedBar}
+        onSelectBar={setSelectedBar}
         shipChoice={shipChoice}
         ships={path?.ships || []}
         onShipChoice={setShipChoice}

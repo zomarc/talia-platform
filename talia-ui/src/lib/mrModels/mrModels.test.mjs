@@ -10,6 +10,7 @@ import {
   MR03_ID,
   MR04_ID,
   SR00_ID,
+  SR01_ID,
   mergeMr01Params,
   MR01_PRESETS,
   modelNeedsPeerPrior,
@@ -29,9 +30,9 @@ import {
   scoreTaliaHold,
 } from '../../components/focus-panels/GroupsExplorer/groupsMaterialisation.js';
 
-test('listMrModels returns MR00, MR01, MR02, MR03, MR04, SR00', () => {
+test('listMrModels returns MR00, MR01, MR02, MR03, MR04, SR00, SR01', () => {
   const ids = listMrModels().map((m) => m.id);
-  assert.deepEqual(ids, [MR00_ID, MR01_ID, MR02_ID, MR03_ID, MR04_ID, SR00_ID]);
+  assert.deepEqual(ids, [MR00_ID, MR01_ID, MR02_ID, MR03_ID, MR04_ID, SR00_ID, SR01_ID]);
 });
 
 test('modelNeedsPeerPrior is true for MR02, MR03, and MR04', () => {
@@ -96,7 +97,7 @@ test('MR01 no-nudge preset ignores source', () => {
 });
 
 test('cancels zero all models', () => {
-  for (const id of [MR00_ID, MR01_ID, MR02_ID, MR03_ID, MR04_ID, SR00_ID]) {
+  for (const id of [MR00_ID, MR01_ID, MR02_ID, MR03_ID, MR04_ID, SR00_ID, SR01_ID]) {
     const scored = scoreWithModel(id, {
       status: 'CX',
       requested: 50,

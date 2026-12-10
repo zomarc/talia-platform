@@ -8,9 +8,10 @@
  * Chart axes: when the plotted DTD range is more than 90 days, show weeks
  * before departure instead of days (framework-wide).
  *
- * Direction (visual): departure / “today” on the **left**, far lead time on the
- * **right** — matches Retrospect category steps (descending DTDs + reverse) and
- * linear DTD charts with `DTD_LINEAR_AXIS_REVERSE = false`.
+ * Direction (visual) is a **global Appearance** preference (`dtdDepartureLeft`):
+ * departure / “today” on the left vs far lead time on the left. All DTD reports
+ * honor the same setting via {@link resolveDtdCategoryAxisReverse} /
+ * {@link resolveDtdLinearAxisReverse}.
  */
 
 /** ~3 calendar years. */
@@ -20,14 +21,48 @@ export const DTD_HORIZON_DAYS = 1095;
 export const DTD_WEEK_AXIS_THRESHOLD = 90;
 
 /**
- * Chart.js `scales.x.reverse` for **linear** DTD (days-before-departure) axes.
- * `false` → 0 (departure) on the left. Category Retrospect axes keep
- * `reverse: true` because their labels are sorted descending DTD.
+ * Default: departure (DTD 0) on the **left**, far lead on the right.
+ * Overridden by Appearance → Time direction / `window.__taliaDtdDepartureLeft`.
+ */
+export const DTD_DEPARTURE_LEFT_DEFAULT = true;
+
+/**
+ * @deprecated Prefer {@link resolveDtdLinearAxisReverse}(dtdDepartureLeft).
+ * Kept as the default-linear meaning of departure-on-the-left.
  */
 export const DTD_LINEAR_AXIS_REVERSE = false;
 
 /** Log scales cannot plot 0; map departure to this floor and label it "0". */
 export const DTD_LOG_AXIS_FLOOR = 1;
+
+/**
+ * Resolve the global preference (Appearance / window flag / default).
+ * @param {boolean|null|undefined} [explicit]
+ */
+export function resolveDtdDepartureLeft(explicit) {
+  if (explicit === true || explicit === false) return explicit;
+  if (typeof window !== 'undefined' && typeof window.__taliaDtdDepartureLeft === 'boolean') {
+    return window.__taliaDtdDepartureLeft;
+  }
+  return DTD_DEPARTURE_LEFT_DEFAULT;
+}
+
+/**
+ * Chart.js `scales.x.reverse` for **category** DTD axes whose labels/data are
+ * ordered descending DTD (far → near in array index order).
+ * departureLeft → reverse true → 0 visually on the left.
+ */
+export function resolveDtdCategoryAxisReverse(departureLeft) {
+  return resolveDtdDepartureLeft(departureLeft) === true;
+}
+
+/**
+ * Chart.js `scales.x.reverse` for **linear** / log DTD numeric axes.
+ * departureLeft → reverse false → 0 on the left.
+ */
+export function resolveDtdLinearAxisReverse(departureLeft) {
+  return resolveDtdDepartureLeft(departureLeft) !== true;
+}
 
 /**
  * Descending checkpoint ladder for Retrospect, Peer Match, and peer-prior.
@@ -141,15 +176,24 @@ export function dtdAxisTickCallback(labels) {
 
 /**
  * Chart.js-friendly scale bits for a DTD category axis.
+ * Assumes series data is ordered the same as `dtdValues` (typically descending).
+ *
  * @param {number[]} dtdValues
+ * @param {{ departureLeft?: boolean }} [options]
  */
-export function buildDtdAxisScale(dtdValues) {
+export function buildDtdAxisScale(dtdValues, options = {}) {
   const mode = resolveDtdAxisMode(dtdValues);
   const labels = buildDtdAxisLabels(dtdValues, mode);
+  const departureLeft = resolveDtdDepartureLeft(options.departureLeft);
   return {
     mode,
     labels,
     title: formatDtdAxisTitle(mode),
     tickCallback: dtdAxisTickCallback(labels),
+    departureLeft,
+    /** Use on Chart.js category x when data/labels are descending DTD. */
+    categoryReverse: resolveDtdCategoryAxisReverse(departureLeft),
+    /** Use on Chart.js linear/log numeric DTD x. */
+    linearReverse: resolveDtdLinearAxisReverse(departureLeft),
   };
 }

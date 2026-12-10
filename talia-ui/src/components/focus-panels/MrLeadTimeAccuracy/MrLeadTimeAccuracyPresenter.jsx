@@ -1,5 +1,5 @@
 /**
- * MR Lead-Time Accuracy presenter — model bubbles vs DTD (D024).
+ * MR Lead-Time Accuracy presenter — stacked model wins vs DTD (D024).
  */
 
 import React, { useEffect, useMemo, useRef } from 'react';
@@ -10,13 +10,23 @@ import {
 } from '../../../lib/chartConfig';
 import {
   ACCURACY_DTD_CHECKPOINTS,
+  CHANGE_FREQ_BANDS,
+  DEFAULT_LEAD_TIME_BUBBLE_Y,
+  DEFAULT_LEAD_TIME_CHART_VIEW,
   DEFAULT_LEAD_TIME_MIN_N,
+  DEFAULT_LEAD_TIME_STACK_MODE,
+  DEFAULT_LEAD_TIME_STACK_Y,
   DEFAULT_LEAD_TIME_X_SCALE,
+  LEAD_TIME_CHART_VIEWS,
   LEAD_TIME_MODEL_IDS,
+  LEAD_TIME_STACK_MODE,
+  LEAD_TIME_STACK_Y,
   LEAD_TIME_X_SCALES,
   LEAD_TIME_Y_METRICS,
+  NAMED_RECENCY_BANDS,
   OUTCOME_CLOSENESS_BANDS,
   buildLeadTimeAccuracyChartModel,
+  buildLeadTimeWinStackChartModel,
   formatSizeBandLabel,
   summarizeLeadTimeAccuracy,
   winnerByDtd,
@@ -26,11 +36,11 @@ import {
   withMrColorAlpha,
 } from '../../../lib/mrModels/display.js';
 import {
-  DTD_LINEAR_AXIS_REVERSE,
   DTD_LOG_AXIS_FLOOR,
   formatDtdAxisTitle,
 } from '../../../lib/dtdHorizon.js';
 import { useReportShellOptions } from '../../../hooks/useReportShellOptions';
+import { useDtdAxisDirection } from '../../../hooks/useDtdAxisDirection';
 import { SHIP_FILTER_ALL } from '../../../hooks/useGlobalShipFilter';
 import ReportSnapshot from '../../shared/ReportSnapshot';
 import ReportDataDetails from '../../shared/ReportDataDetails';
@@ -47,6 +57,12 @@ const formatMetric = (value, digits = 1) => {
 const formatPct = (value) => {
   if (value == null || !Number.isFinite(Number(value))) return '—';
   return `${(Number(value) * 100).toFixed(0)}%`;
+};
+
+const formatCount = (value, digits = 1) => {
+  if (value == null || !Number.isFinite(Number(value))) return '—';
+  const n = Number(value);
+  return Number.isInteger(n) ? String(n) : n.toFixed(digits);
 };
 
 /** Plain-language MAE: average |expected − named outcome| in guests. */
@@ -67,10 +83,16 @@ const toggleInList = (list, value) => {
 
 const MrLeadTimeAccuracyPresenter = ({
   path,
-  bubbles = [],
+  stacks = [],
   seriesLoading = false,
-  yMetric = LEAD_TIME_Y_METRICS.MAE,
-  onYMetric,
+  chartView = DEFAULT_LEAD_TIME_CHART_VIEW,
+  onChartView,
+  stackY = DEFAULT_LEAD_TIME_STACK_Y,
+  onStackY,
+  stackMode = DEFAULT_LEAD_TIME_STACK_MODE,
+  onStackMode,
+  bubbleY = DEFAULT_LEAD_TIME_BUBBLE_Y,
+  onBubbleY,
   xScale = DEFAULT_LEAD_TIME_X_SCALE,
   onXScale,
   minN = DEFAULT_LEAD_TIME_MIN_N,
@@ -83,13 +105,17 @@ const MrLeadTimeAccuracyPresenter = ({
   sizeBandOptions = [],
   outcomeCloseness = [],
   onOutcomeCloseness,
+  changeFreqBands = [],
+  onChangeFreqBands,
+  namedRecencyBands = [],
+  onNamedRecencyBands,
   groupTypes = [],
   onGroupTypes,
   groupTypeOptions = [],
   modelIds = [],
   onModelIds,
-  selectedBubble = null,
-  onSelectBubble,
+  selectedBar = null,
+  onSelectBar,
   shipChoice,
   ships = [],
   onShipChoice,
@@ -122,30 +148,42 @@ const MrLeadTimeAccuracyPresenter = ({
 
   const canvasRef = useRef(null);
   const chartRef = useRef(null);
-  const bubbleIndexRef = useRef([]);
-  const onSelectBubbleRef = useRef(onSelectBubble);
-  onSelectBubbleRef.current = onSelectBubble;
+  const onSelectBarRef = useRef(onSelectBar);
+  onSelectBarRef.current = onSelectBar;
+  const { departureLeft, categoryReverse, linearReverse } = useDtdAxisDirection();
+  const isBubble = chartView === LEAD_TIME_CHART_VIEWS.BUBBLE;
 
-  const chartModel = useMemo(() => buildLeadTimeAccuracyChartModel(bubbles, {
+  const stackChartModel = useMemo(() => buildLeadTimeWinStackChartModel(stacks, {
     modelIds,
-    yMetric,
+    stackY,
+    stackMode,
+    minN,
+    hideBelowMinN: true,
+  }), [minN, modelIds, stackMode, stackY, stacks]);
+
+  const bubbleChartModel = useMemo(() => buildLeadTimeAccuracyChartModel(stacks, {
+    modelIds,
+    yMetric: bubbleY === LEAD_TIME_Y_METRICS.WIN_RATE
+      ? LEAD_TIME_Y_METRICS.WIN_RATE
+      : LEAD_TIME_Y_METRICS.MAE,
     xScale,
     logFloor: DTD_LOG_AXIS_FLOOR,
     minN,
     hideBelowMinN: true,
-  }), [bubbles, minN, modelIds, xScale, yMetric]);
+  }), [bubbleY, minN, modelIds, stacks, xScale]);
 
+  const winnerMetric = isBubble ? bubbleY : stackY;
   const winners = useMemo(
-    () => winnerByDtd(bubbles, { yMetric, minN }),
-    [bubbles, minN, yMetric]
+    () => winnerByDtd(stacks, { yMetric: winnerMetric, minN }),
+    [minN, stacks, winnerMetric]
   );
 
   const summary = useMemo(
-    () => summarizeLeadTimeAccuracy(bubbles, { yMetric, minN }),
-    [bubbles, minN, yMetric]
+    () => summarizeLeadTimeAccuracy(stacks, { yMetric: winnerMetric, minN }),
+    [minN, stacks, winnerMetric]
   );
 
-  const focusDtd = selectedBubble?.dtd != null ? Number(selectedBubble.dtd) : null;
+  const focusDtd = selectedBar?.dtd != null ? Number(selectedBar.dtd) : null;
   const focusWinner = focusDtd != null ? winners.get(focusDtd) : null;
   const headlineDtd = focusDtd != null && Number.isFinite(focusDtd)
     ? focusDtd
@@ -153,145 +191,249 @@ const MrLeadTimeAccuracyPresenter = ({
   const headline = headlineDtd != null ? winners.get(headlineDtd) : null;
 
   const globalShipLabel = !globalShip || globalShip === SHIP_FILTER_ALL ? 'All' : globalShip;
+  const isPax = stackY === LEAD_TIME_STACK_Y.PAX;
+  const isShare = stackMode === LEAD_TIME_STACK_MODE.SHARE;
 
   useEffect(() => {
     if (!showGraph || !canvasRef.current) return undefined;
     const colors = getChartColors();
-    const datasets = (chartModel.datasets || []).map((ds) => {
-      const color = getMrModelColor(ds.modelId);
-      return {
-        ...ds,
-        backgroundColor: withMrColorAlpha(color, 0.45),
-        borderColor: withMrColorAlpha(color, 0.9),
-        borderWidth: 1.5,
-      };
-    });
-
-    bubbleIndexRef.current = datasets.flatMap((ds, datasetIndex) => (
-      (ds.data || []).map((point, index) => ({ datasetIndex, index, point }))
-    ));
 
     if (chartRef.current) {
       chartRef.current.destroy();
       chartRef.current = null;
     }
 
-    const isWinRate = chartModel.yMetric === LEAD_TIME_Y_METRICS.WIN_RATE;
-    const isLogX = chartModel.xScale === LEAD_TIME_X_SCALES.LOG;
-    const maxDtd = Math.max(...(chartModel.dtds?.length ? chartModel.dtds : [180]));
-    // Use scatter (not bubble): Chart.js bubble + parsing:false drops `r` → invisible points.
-    // Size comes from pointRadius reading raw.r (same pattern as MrModelAccuracy).
-    const scatterDatasets = datasets.map((ds) => ({
-      ...ds,
-      type: 'scatter',
-      showLine: false,
-      pointRadius: (ctx) => {
-        const r = Number(ctx?.raw?.r);
-        return Number.isFinite(r) && r > 0 ? r : 6;
-      },
-      pointHoverRadius: (ctx) => {
-        const r = Number(ctx?.raw?.r);
-        return (Number.isFinite(r) && r > 0 ? r : 6) + 2;
-      },
-      pointBackgroundColor: ds.backgroundColor,
-      pointBorderColor: ds.borderColor,
-      pointBorderWidth: ds.borderWidth ?? 1.5,
-    }));
+    if (isBubble) {
+      const isWinRate = bubbleChartModel.yMetric === LEAD_TIME_Y_METRICS.WIN_RATE;
+      const isLogX = bubbleChartModel.xScale === LEAD_TIME_X_SCALES.LOG;
+      const maxDtd = Math.max(...(bubbleChartModel.dtds?.length ? bubbleChartModel.dtds : [180]));
+      const datasets = (bubbleChartModel.datasets || []).map((ds) => {
+        const color = getMrModelColor(ds.modelId);
+        return {
+          ...ds,
+          type: 'scatter',
+          showLine: false,
+          backgroundColor: withMrColorAlpha(color, 0.45),
+          borderColor: withMrColorAlpha(color, 0.9),
+          borderWidth: 1.5,
+          pointRadius: (ctx) => {
+            const r = Number(ctx?.raw?.r);
+            return Number.isFinite(r) && r > 0 ? r : 6;
+          },
+          pointHoverRadius: (ctx) => {
+            const r = Number(ctx?.raw?.r);
+            return (Number.isFinite(r) && r > 0 ? r : 6) + 2;
+          },
+          pointBackgroundColor: withMrColorAlpha(color, 0.45),
+          pointBorderColor: withMrColorAlpha(color, 0.9),
+          pointBorderWidth: 1.5,
+        };
+      });
 
-    chartRef.current = new Chart(canvasRef.current, {
-      type: 'scatter',
-      data: { datasets: scatterDatasets },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        parsing: false,
-        interaction: { mode: 'nearest', intersect: true },
-        onClick: (_event, elements) => {
-          if (!elements?.length) {
-            onSelectBubbleRef.current?.(null);
-            return;
-          }
-          const hit = elements[0];
-          const row = scatterDatasets[hit.datasetIndex]?.data?.[hit.index];
-          if (!row) return;
-          onSelectBubbleRef.current?.({
-            modelId: row.modelId,
-            dtd: row.dtd,
-            mae: row.mae,
-            winRate: row.winRate,
-            n: row.n,
-          });
-        },
-        plugins: {
-          legend: {
-            display: showLegends !== false,
-            labels: { color: colors.text },
+      chartRef.current = new Chart(canvasRef.current, {
+        type: 'scatter',
+        data: { datasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          parsing: false,
+          interaction: { mode: 'nearest', intersect: true },
+          onClick: (_event, elements) => {
+            if (!elements?.length) {
+              onSelectBarRef.current?.(null);
+              return;
+            }
+            const hit = elements[0];
+            const row = datasets[hit.datasetIndex]?.data?.[hit.index];
+            if (!row) return;
+            onSelectBarRef.current?.({
+              modelId: row.modelId,
+              dtd: row.dtd,
+              mae: row.mae,
+              winRate: row.winRate,
+              n: row.n,
+            });
           },
-          tooltip: {
-            enabled: showTooltip !== false,
-            callbacks: {
-              title: (items) => {
-                const raw = items?.[0]?.raw;
-                return raw?.dtd != null ? `DTD ${raw.dtd}` : '';
-              },
-              label: (item) => {
-                const raw = item.raw || {};
-                const yPart = isWinRate
-                  ? `won ${formatPct(raw.winRate)} of groups (closest prediction)`
-                  : `${formatMaePhrase(raw.mae)} (MAE)`;
-                return `${raw.modelId || item.dataset.label}: ${yPart} · n=${raw.n ?? '—'}`;
-              },
+          plugins: {
+            legend: {
+              display: showLegends !== false,
+              labels: { color: colors.text },
             },
-          },
-        },
-        scales: {
-          x: {
-            // Departure on the left — matches Retrospect visual (see DTD_LINEAR_AXIS_REVERSE).
-            type: isLogX ? 'logarithmic' : 'linear',
-            reverse: DTD_LINEAR_AXIS_REVERSE,
-            title: {
-              display: showAxisLabels !== false,
-              text: isLogX
-                ? `${formatDtdAxisTitle('days')} (log)`
-                : formatDtdAxisTitle('days'),
-              color: colors.textSecondary,
-            },
-            ticks: {
-              color: colors.textSecondary,
-              callback: (value) => {
-                const n = Number(value);
-                if (!Number.isFinite(n)) return '';
-                if (isLogX && n <= DTD_LOG_AXIS_FLOOR) return '0';
-                if (n >= 100) return String(Math.round(n));
-                if (Number.isInteger(n)) return String(n);
-                return '';
+            tooltip: {
+              enabled: showTooltip !== false,
+              callbacks: {
+                title: (items) => {
+                  const raw = items?.[0]?.raw;
+                  return raw?.dtd != null ? `DTD ${raw.dtd}` : '';
+                },
+                label: (item) => {
+                  const raw = item.raw || {};
+                  const yPart = isWinRate
+                    ? `won ${formatPct(raw.winRate)} of groups (closest prediction)`
+                    : `${formatMaePhrase(raw.mae)} (MAE)`;
+                  return `${raw.modelId || item.dataset.label}: ${yPart} · n=${raw.n ?? '—'}`;
+                },
               },
             },
-            grid: { color: colors.grid },
-            min: isLogX ? DTD_LOG_AXIS_FLOOR : 0,
-            max: Math.max(maxDtd, isLogX ? DTD_LOG_AXIS_FLOOR * 2 : 1),
           },
-          y: {
-            title: {
-              display: showAxisLabels !== false,
-              text: chartModel.yLabel,
-              color: colors.textSecondary,
+          scales: {
+            x: {
+              type: isLogX ? 'logarithmic' : 'linear',
+              reverse: linearReverse,
+              title: {
+                display: showAxisLabels !== false,
+                text: isLogX
+                  ? `${formatDtdAxisTitle('days')} (log)`
+                  : formatDtdAxisTitle('days'),
+                color: colors.textSecondary,
+              },
+              ticks: {
+                color: colors.textSecondary,
+                callback: (value) => {
+                  const n = Number(value);
+                  if (!Number.isFinite(n)) return '';
+                  if (isLogX && n <= DTD_LOG_AXIS_FLOOR) return '0';
+                  if (n >= 100) return String(Math.round(n));
+                  if (Number.isInteger(n)) return String(n);
+                  return '';
+                },
+              },
+              grid: { color: colors.grid },
+              min: isLogX ? DTD_LOG_AXIS_FLOOR : 0,
+              max: Math.max(maxDtd, isLogX ? DTD_LOG_AXIS_FLOOR * 2 : 1),
             },
-            ticks: { color: colors.textSecondary },
-            grid: { color: colors.grid },
-            beginAtZero: true,
-            suggestedMax: isWinRate ? 100 : undefined,
+            y: {
+              title: {
+                display: showAxisLabels !== false,
+                text: bubbleChartModel.yLabel,
+                color: colors.textSecondary,
+              },
+              ticks: { color: colors.textSecondary },
+              grid: { color: colors.grid },
+              beginAtZero: true,
+              suggestedMax: isWinRate ? 100 : undefined,
+            },
           },
         },
-      },
-    });
+      });
+    } else {
+      const datasets = (stackChartModel.datasets || []).map((ds) => {
+        const color = getMrModelColor(ds.modelId);
+        return {
+          ...ds,
+          type: 'bar',
+          backgroundColor: withMrColorAlpha(color, 0.75),
+          borderColor: withMrColorAlpha(color, 0.95),
+          borderWidth: 1,
+          data: (ds.data || []).map((row) => Number(row.y) || 0),
+          rawRows: ds.data || [],
+        };
+      });
+
+      chartRef.current = new Chart(canvasRef.current, {
+        type: 'bar',
+        data: {
+          labels: stackChartModel.labels || [],
+          datasets,
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          onClick: (_event, elements) => {
+            if (!elements?.length) {
+              onSelectBarRef.current?.(null);
+              return;
+            }
+            const hit = elements[0];
+            const row = datasets[hit.datasetIndex]?.rawRows?.[hit.index];
+            if (!row) return;
+            onSelectBarRef.current?.({
+              modelId: row.modelId,
+              dtd: row.dtd,
+              mae: row.mae,
+              winRate: row.winRate,
+              winsGroups: row.winsGroups,
+              winsPax: row.winsPax,
+              shareGroups: row.shareGroups,
+              sharePax: row.sharePax,
+              n: row.n,
+            });
+          },
+          plugins: {
+            legend: {
+              display: showLegends !== false,
+              labels: { color: colors.text },
+            },
+            tooltip: {
+              enabled: showTooltip !== false,
+              callbacks: {
+                title: (items) => {
+                  const dtd = items?.[0]?.label;
+                  return dtd != null ? `DTD ${dtd}` : '';
+                },
+                label: (item) => {
+                  const row = datasets[item.datasetIndex]?.rawRows?.[item.dataIndex] || {};
+                  const share = isPax ? row.sharePax : row.shareGroups;
+                  const abs = isPax ? row.winsPax : row.winsGroups;
+                  const absLabel = isPax
+                    ? `${formatCount(abs, 0)} requested guests`
+                    : `${formatCount(abs, 1)} groups`;
+                  return `${row.modelId || item.dataset.label}: ${absLabel} · ${formatPct(share)} · n=${row.n ?? '—'}`;
+                },
+              },
+            },
+          },
+          scales: {
+            x: {
+              stacked: true,
+              reverse: categoryReverse,
+              title: {
+                display: showAxisLabels !== false,
+                text: 'Days before departure (DTD)',
+                color: colors.textSecondary,
+              },
+              ticks: { color: colors.textSecondary },
+              grid: { color: colors.grid },
+            },
+            y: {
+              stacked: true,
+              title: {
+                display: showAxisLabels !== false,
+                text: stackChartModel.yLabel,
+                color: colors.textSecondary,
+              },
+              ticks: {
+                color: colors.textSecondary,
+                callback: (value) => (isShare ? `${value}%` : value),
+              },
+              grid: { color: colors.grid },
+              beginAtZero: true,
+              max: stackChartModel.max100 ? 100 : undefined,
+            },
+          },
+        },
+      });
+    }
 
     applyAxisLabelVisibility(chartRef.current, showAxisLabels !== false);
     return () => {
       chartRef.current?.destroy();
       chartRef.current = null;
     };
-  }, [chartModel, showAxisLabels, showGraph, showLegends, showTooltip]);
+  }, [
+    bubbleChartModel,
+    categoryReverse,
+    isBubble,
+    isPax,
+    isShare,
+    linearReverse,
+    showAxisLabels,
+    showGraph,
+    showLegends,
+    showTooltip,
+    stackChartModel,
+  ]);
 
   const winnerRows = useMemo(() => {
     const dtds = [...winners.keys()].sort((a, b) => b - a);
@@ -303,13 +445,26 @@ const MrLeadTimeAccuracyPresenter = ({
 
   const snapshotItems = [
     { key: 'groups', label: 'Groups loaded', value: String(loadedCount) },
-    { key: 'bubbles', label: 'Bubbles (n≥min)', value: String(summary.nBubbles ?? 0) },
+    { key: 'stacks', label: 'Model×DTD (n≥min)', value: String(summary.nBubbles ?? 0) },
     ...summary.farWinners.filter((row) => row.modelId).map((row) => ({
       key: `far-${row.dtd}`,
       label: `DTD ${row.dtd} winner`,
-      value: `${row.modelId} · ${formatMaePhrase(row.mae)}`,
+      value: `${row.modelId} · ${formatPct(row.winRate)} wins`,
     })),
   ];
+
+  const winPhrase = (row) => {
+    if (!row) return '';
+    if (isBubble) {
+      return bubbleY === LEAD_TIME_Y_METRICS.WIN_RATE
+        ? `${formatPct(row.winRate)} win rate`
+        : formatMaePhrase(row.mae);
+    }
+    if (isPax) {
+      return `${formatCount(row.winsPax, 0)} pax (${formatPct(row.sharePax)})`;
+    }
+    return `${formatCount(row.winsGroups, 1)} groups (${formatPct(row.shareGroups)})`;
+  };
 
   return (
     <article className={['focus-panel', 'talia-report', 'mr-lead-time-accuracy', reportShellClassName].filter(Boolean).join(' ')}>
@@ -317,7 +472,9 @@ const MrLeadTimeAccuracyPresenter = ({
         <div className="talia-report__header-left">
           <h2 className="talia-report__title">MR Lead-Time Accuracy</h2>
           <p className="talia-report__subtitle">
-            Which model would have been better at each lead time · Y = average error in guests (MAE) or win rate
+            {isBubble
+              ? 'Which model would have been better at each lead time · bubbles = MAE / win rate'
+              : 'Which model wins at each lead time · stacked share of closest predictions'}
             {seriesLoading ? ' · loading / scoring…' : ''}
           </p>
         </div>
@@ -358,27 +515,67 @@ const MrLeadTimeAccuracyPresenter = ({
             />
           </label>
           <label className="talia-report-filters__group">
-            <span className="talia-report-filters__label">Y metric</span>
+            <span className="talia-report-filters__label">Chart</span>
             <select
               className="talia-report-filters__input"
-              value={yMetric}
-              onChange={(e) => onYMetric?.(e.target.value)}
+              value={chartView}
+              onChange={(e) => onChartView?.(e.target.value)}
             >
-              <option value={LEAD_TIME_Y_METRICS.MAE}>Average error in guests (MAE) — lower better</option>
-              <option value={LEAD_TIME_Y_METRICS.WIN_RATE}>Win rate % — how often this model was closest</option>
+              <option value={LEAD_TIME_CHART_VIEWS.STACK}>Stacked wins (client)</option>
+              <option value={LEAD_TIME_CHART_VIEWS.BUBBLE}>Bubble scatter (detail)</option>
             </select>
           </label>
-          <label className="talia-report-filters__group">
-            <span className="talia-report-filters__label">X scale</span>
-            <select
-              className="talia-report-filters__input"
-              value={xScale}
-              onChange={(e) => onXScale?.(e.target.value)}
-            >
-              <option value={LEAD_TIME_X_SCALES.LINEAR}>Linear (actual days)</option>
-              <option value={LEAD_TIME_X_SCALES.LOG}>Logarithmic</option>
-            </select>
-          </label>
+          {isBubble ? (
+            <>
+              <label className="talia-report-filters__group">
+                <span className="talia-report-filters__label">Y metric</span>
+                <select
+                  className="talia-report-filters__input"
+                  value={bubbleY}
+                  onChange={(e) => onBubbleY?.(e.target.value)}
+                >
+                  <option value={LEAD_TIME_Y_METRICS.MAE}>Average error in guests (MAE)</option>
+                  <option value={LEAD_TIME_Y_METRICS.WIN_RATE}>Win rate % (closest prediction)</option>
+                </select>
+              </label>
+              <label className="talia-report-filters__group">
+                <span className="talia-report-filters__label">X scale</span>
+                <select
+                  className="talia-report-filters__input"
+                  value={xScale}
+                  onChange={(e) => onXScale?.(e.target.value)}
+                >
+                  <option value={LEAD_TIME_X_SCALES.LINEAR}>Linear (actual days)</option>
+                  <option value={LEAD_TIME_X_SCALES.LOG}>Logarithmic</option>
+                </select>
+              </label>
+            </>
+          ) : (
+            <>
+              <label className="talia-report-filters__group">
+                <span className="talia-report-filters__label">Y axis</span>
+                <select
+                  className="talia-report-filters__input"
+                  value={stackY}
+                  onChange={(e) => onStackY?.(e.target.value)}
+                >
+                  <option value={LEAD_TIME_STACK_Y.GROUPS}>Number of groups won</option>
+                  <option value={LEAD_TIME_STACK_Y.PAX}>Requested guests in groups won</option>
+                </select>
+              </label>
+              <label className="talia-report-filters__group">
+                <span className="talia-report-filters__label">Stack</span>
+                <select
+                  className="talia-report-filters__input"
+                  value={stackMode}
+                  onChange={(e) => onStackMode?.(e.target.value)}
+                >
+                  <option value={LEAD_TIME_STACK_MODE.SHARE}>Share (100%)</option>
+                  <option value={LEAD_TIME_STACK_MODE.ABSOLUTE}>Absolute</option>
+                </select>
+              </label>
+            </>
+          )}
           <label className="talia-report-filters__group">
             <span className="talia-report-filters__label">Min n</span>
             <input
@@ -425,6 +622,60 @@ const MrLeadTimeAccuracyPresenter = ({
                 </button>
               ) : null}
             </div>
+          </div>
+          <div className="talia-report-filters__group mr-lead-time-accuracy__chips" aria-label="Change frequency">
+            <span className="talia-report-filters__label">Change frequency</span>
+            <div className="mr-lead-time-accuracy__chip-row">
+              {CHANGE_FREQ_BANDS.map((band) => {
+                const active = !changeFreqBands.length
+                  || changeFreqBands.map(String).includes(band.id);
+                return (
+                  <button
+                    key={band.id}
+                    type="button"
+                    className={`talia-btn talia-btn--secondary${active && changeFreqBands.length ? ' is-active' : ''}`}
+                    onClick={() => onChangeFreqBands?.(toggleInList(changeFreqBands, band.id))}
+                  >
+                    {band.label}
+                  </button>
+                );
+              })}
+              {changeFreqBands.length ? (
+                <button type="button" className="talia-btn talia-btn--secondary" onClick={() => onChangeFreqBands?.([])}>
+                  All frequencies
+                </button>
+              ) : null}
+            </div>
+            <p className="mr-lead-time-accuracy__filter-hint">
+              Header change-day count (how often the group was revised before sail).
+            </p>
+          </div>
+          <div className="talia-report-filters__group mr-lead-time-accuracy__chips" aria-label="Named recency">
+            <span className="talia-report-filters__label">Named recency</span>
+            <div className="mr-lead-time-accuracy__chip-row">
+              {NAMED_RECENCY_BANDS.map((band) => {
+                const active = !namedRecencyBands.length
+                  || namedRecencyBands.map(String).includes(band.id);
+                return (
+                  <button
+                    key={band.id}
+                    type="button"
+                    className={`talia-btn talia-btn--secondary${active && namedRecencyBands.length ? ' is-active' : ''}`}
+                    onClick={() => onNamedRecencyBands?.(toggleInList(namedRecencyBands, band.id))}
+                  >
+                    {band.label}
+                  </button>
+                );
+              })}
+              {namedRecencyBands.length ? (
+                <button type="button" className="talia-btn talia-btn--secondary" onClick={() => onNamedRecencyBands?.([])}>
+                  All named
+                </button>
+              ) : null}
+            </div>
+            <p className="mr-lead-time-accuracy__filter-hint">
+              Named ÷ requested at the observation hold (how named the group was when scored).
+            </p>
           </div>
           <div className="talia-report-filters__group mr-lead-time-accuracy__chips" aria-label="Outcome closeness">
             <span className="talia-report-filters__label">Outcome closeness</span>
@@ -531,10 +782,12 @@ const MrLeadTimeAccuracyPresenter = ({
                 {' '}
                 wins ·
                 {' '}
-                {formatMaePhrase(focusWinner.mae)}
+                {winPhrase(focusWinner)}
                 {focusWinner.nextModelId
-                  ? ` vs ${focusWinner.nextModelId} ${formatMaePhrase(focusWinner.nextMae)}`
+                  ? ` vs ${focusWinner.nextModelId}`
                   : ''}
+                {' · '}
+                {formatMaePhrase(focusWinner.mae)}
                 {' · n='}
                 {focusWinner.n}
               </>
@@ -549,9 +802,9 @@ const MrLeadTimeAccuracyPresenter = ({
                 {' '}
                 would have been better ·
                 {' '}
-                {formatMaePhrase(headline.mae)}
+                {winPhrase(headline)}
                 {headline.nextModelId
-                  ? ` vs ${headline.nextModelId} ${formatMaePhrase(headline.nextMae)}`
+                  ? ` vs ${headline.nextModelId}`
                   : ''}
                 {' · n='}
                 {headline.n}
@@ -566,18 +819,31 @@ const MrLeadTimeAccuracyPresenter = ({
             <div
               className="mr-lead-time-accuracy__chart-host"
               role="img"
-              aria-label="Model accuracy bubbles by lead time"
+              aria-label={isBubble
+                ? 'Model accuracy bubbles by lead time'
+                : 'Model win share stacked by lead time'}
             >
               <canvas ref={canvasRef} />
             </div>
             <p className="mr-lead-time-accuracy__note">
-              X = days before departure (departure on the left, same as Retrospect)
-              {xScale === LEAD_TIME_X_SCALES.LOG ? ' · log scale' : ' · linear'}
+              X = days before departure
+              {departureLeft
+                ? ' (departure on the left — Appearance → Time direction)'
+                : ' (departure on the right — Appearance → Time direction)'}
+              {isBubble && xScale === LEAD_TIME_X_SCALES.LOG ? ' · log scale' : ''}
               {' · Y = '}
-              {yMetric === LEAD_TIME_Y_METRICS.WIN_RATE
-                ? 'win rate % (how often this model was closest)'
-                : 'average error in guests / MAE (how far the prediction was from named outcome — lower better)'}
-              {' · bubble size = n groups · checkpoints '}
+              {isBubble
+                ? (bubbleY === LEAD_TIME_Y_METRICS.WIN_RATE
+                  ? 'win rate % (how often this model was closest) · bubble size = n'
+                  : 'average error in guests / MAE · bubble size = n')
+                : (isShare
+                  ? (isPax
+                    ? 'share of requested guests in groups each model won'
+                    : 'share of groups each model won (100% stack)')
+                  : (isPax
+                    ? 'requested guests in groups won'
+                    : 'number of groups won'))}
+              {' · win = closest expected to final named · checkpoints '}
               {ACCURACY_DTD_CHECKPOINTS.join(', ')}
               {' when history exists · min n = '}
               {minN}
@@ -585,14 +851,14 @@ const MrLeadTimeAccuracyPresenter = ({
             </p>
           </>
         ) : (
-          <p className="mr-lead-time-accuracy__note">Turn on Views → Graph to show the bubbles.</p>
+          <p className="mr-lead-time-accuracy__note">Turn on Views → Graph to show the chart.</p>
         )}
 
-        {!bubbles.length && !seriesLoading ? (
+        {!stacks.length && !seriesLoading ? (
           <div className="talia-callout" role="status">
             <p>
-              No lead-time bubbles for the current filters.
-              Widen dates, clear size/outcome filters, or load more groups.
+              No lead-time wins for the current filters.
+              Widen dates, clear size / change / named filters, or load more groups.
             </p>
           </div>
         ) : null}
@@ -609,21 +875,42 @@ const MrLeadTimeAccuracyPresenter = ({
         </div>
 
         <ReportDataDetails visible={showDetails} className="mr-lead-time-accuracy__details" as="aside">
-          {selectedBubble ? (
+          {selectedBar ? (
             <div className="talia-card">
-              <p className="mr-lead-time-accuracy__kicker">Selected bubble</p>
+              <p className="mr-lead-time-accuracy__kicker">
+                {isBubble ? 'Selected bubble' : 'Selected stack'}
+              </p>
               <p>
-                <strong>{selectedBubble.modelId}</strong>
+                <strong>{selectedBar.modelId}</strong>
                 {' · DTD '}
-                {selectedBubble.dtd}
+                {selectedBar.dtd}
               </p>
               <p className="mr-lead-time-accuracy__muted">
-                {formatMaePhrase(selectedBubble.mae)}
-                {' (MAE) · won '}
-                {formatPct(selectedBubble.winRate)}
-                {' of groups'}
-                {' · n='}
-                {selectedBubble.n}
+                {isBubble
+                  ? (
+                    <>
+                      {formatMaePhrase(selectedBar.mae)}
+                      {' (MAE) · won '}
+                      {formatPct(selectedBar.winRate)}
+                      {' of groups · n='}
+                      {selectedBar.n}
+                    </>
+                  )
+                  : (
+                    <>
+                      {formatCount(selectedBar.winsGroups, 1)}
+                      {' groups ('}
+                      {formatPct(selectedBar.shareGroups)}
+                      {') · '}
+                      {formatCount(selectedBar.winsPax, 0)}
+                      {' pax ('}
+                      {formatPct(selectedBar.sharePax)}
+                      {') · '}
+                      {formatMaePhrase(selectedBar.mae)}
+                      {' · n='}
+                      {selectedBar.n}
+                    </>
+                  )}
               </p>
             </div>
           ) : null}
@@ -636,8 +923,10 @@ const MrLeadTimeAccuracyPresenter = ({
                   <tr>
                     <th>DTD</th>
                     <th>Winner</th>
-                    <th title="Average error in guests — how far the prediction was from named outcome (MAE). Lower is better.">Avg error (MAE)</th>
-                    <th title="Share of groups this model predicted closest. Higher is better.">Win %</th>
+                    <th title="Groups won (fractional ties).">Groups</th>
+                    <th title="Requested guests in groups won.">Pax</th>
+                    <th title="Share of groups won.">Win %</th>
+                    <th title="Average error in guests (MAE). Lower is better.">Avg error</th>
                     <th>n</th>
                     <th>Next</th>
                   </tr>
@@ -654,12 +943,14 @@ const MrLeadTimeAccuracyPresenter = ({
                         />
                         {row.modelId}
                       </td>
+                      <td>{formatCount(row.winsGroups, 1)}</td>
+                      <td>{formatCount(row.winsPax, 0)}</td>
+                      <td>{formatPct(row.shareGroups ?? row.winRate)}</td>
                       <td>{formatMetric(row.mae)}</td>
-                      <td>{formatPct(row.winRate)}</td>
                       <td>{row.n}</td>
                       <td>
                         {row.nextModelId
-                          ? `${row.nextModelId} (${formatMaePhrase(row.nextMae)})`
+                          ? `${row.nextModelId}`
                           : '—'}
                       </td>
                     </tr>

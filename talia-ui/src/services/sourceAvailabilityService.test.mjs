@@ -5,8 +5,10 @@ import {
 } from '../lib/directB2bFailFast.js';
 import {
   OPTIMISTIC_PROBE_FAILURES_BEFORE_DOWN,
+  OPTIMISTIC_STICKY_TTL_MS,
   SOURCE_IDS,
   TALIA_INTERNAL_PROBE_TIMEOUT_MS,
+  humanizeSourceFailure,
   probeTimeoutMsForSource,
   resolveProbeAvailability,
 } from './sourceAvailabilityService.js';
@@ -98,5 +100,24 @@ describe('optimistic probe hysteresis', () => {
     assert.equal(outcome.checked, true);
     assert.equal(outcome.softFail, false);
     assert.equal(outcome.consecutiveFailures, 1);
+  });
+});
+
+describe('humanizeSourceFailure', () => {
+  it('rewrites Failed to fetch into actionable copy', () => {
+    const msg = humanizeSourceFailure('Failed to fetch');
+    assert.match(msg, /Network unreachable/i);
+    assert.match(msg, /4000/);
+  });
+
+  it('keeps unrelated messages', () => {
+    assert.equal(humanizeSourceFailure('column missing'), 'column missing');
+  });
+});
+
+describe('sticky TTL constant', () => {
+  it('expires optimistic sticky-down within a short window', () => {
+    assert.equal(OPTIMISTIC_STICKY_TTL_MS, 30_000);
+    assert.ok(OPTIMISTIC_STICKY_TTL_MS < TALIA_INTERNAL_PROBE_TIMEOUT_MS * 5);
   });
 });

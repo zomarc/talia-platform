@@ -25,12 +25,12 @@ export const VIEW_SOURCE_NUDGE = {
   type: 'boolean',
   default: true,
 };
-/** Active MR model for scoring panels (MR00 / MR01 / MR02 / MR03 / MR04 / SR00). */
+/** Active MR model for scoring panels (MR00 / MR01 / MR02 / MR03 / MR04 / SR00 / SR01). */
 export const VIEW_MR_MODEL = {
   id: 'mrModel',
   label: 'MR model',
   type: 'choice',
-  choices: ['MR00', 'MR01', 'MR02', 'MR03', 'MR04', 'SR00'],
+  choices: ['MR00', 'MR01', 'MR02', 'MR03', 'MR04', 'SR00', 'SR01'],
   default: 'MR01',
   choiceLabels: {
     MR00: 'MR00 · Flat 50%',
@@ -39,6 +39,7 @@ export const VIEW_MR_MODEL = {
     MR03: 'MR03 · Peer + in-season',
     MR04: 'MR04 · Robust peers',
     SR00: 'SR00 · Source rate',
+    SR01: 'SR01 · Named + source on unnamed',
   },
 };
 /** Exclude IQR-outlier groups from peer pools / far-horizon accuracy (MR04 + accuracy panels). */
@@ -69,16 +70,17 @@ export const VIEW_MR_COMPARE = {
   id: 'mrCompare',
   label: 'Compare models',
   type: 'choice',
-  choices: ['all', 'MR01', 'MR00+MR01', 'MR01+MR02', 'MR01+MR03', 'MR01+MR04', 'MR01+SR00'],
+  choices: ['all', 'MR01', 'MR00+MR01', 'MR01+MR02', 'MR01+MR03', 'MR01+MR04', 'MR01+SR00', 'MR01+SR01'],
   default: 'all',
   choiceLabels: {
-    all: 'MR00 + MR01 + MR02 + MR03 + MR04 + SR00',
+    all: 'MR00 + MR01 + MR02 + MR03 + MR04 + SR00 + SR01',
     MR01: 'MR01 only',
     'MR00+MR01': 'MR00 + MR01',
     'MR01+MR02': 'MR01 + MR02',
     'MR01+MR03': 'MR01 + MR03',
     'MR01+MR04': 'MR01 + MR04',
     'MR01+SR00': 'MR01 + SR00',
+    'MR01+SR01': 'MR01 + SR01',
   },
 };
 export const VIEW_DETAILS = { id: 'details', label: 'Details', type: 'boolean', default: true };

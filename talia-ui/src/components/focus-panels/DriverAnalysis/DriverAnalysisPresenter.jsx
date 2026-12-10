@@ -18,6 +18,7 @@ import {
   buildDtdAxisScale,
   formatDtdAxisPhrase,
 } from '../../../lib/dtdHorizon';
+import { useDtdAxisDirection } from '../../../hooks/useDtdAxisDirection';
 import { initTabulator, getTabulatorOptions } from '../../../lib/tabulatorConfig';
 import ReportSnapshot from '../../shared/ReportSnapshot';
 import ReportProvenance from '../../shared/ReportProvenance';
@@ -56,6 +57,7 @@ const HorizonChart = ({ series, showLegends, showAxisLabels, showTooltip }) => {
   const canvasRef = useRef(null);
   const hostRef = useRef(null);
   const chartRef = useRef(null);
+  const { departureLeft, categoryReverse } = useDtdAxisDirection();
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -65,7 +67,7 @@ const HorizonChart = ({ series, showLegends, showAxisLabels, showTooltip }) => {
     const colors = getSeriesColors();
     const ink = getChartColors();
     const dtds = points.map((p) => p.dtd);
-    const dtdAxis = buildDtdAxisScale(dtds);
+    const dtdAxis = buildDtdAxisScale(dtds, { departureLeft });
     const nowIndex = points.findIndex((p) => p.isNow);
 
     const base = getChartOptions.line({
@@ -110,7 +112,7 @@ const HorizonChart = ({ series, showLegends, showAxisLabels, showTooltip }) => {
       },
       scales: {
         x: {
-          reverse: true,
+          reverse: categoryReverse,
           title: { display: true, text: dtdAxis.title, color: ink.textSecondary },
           grid: { color: ink.grid },
           border: { color: ink.border },
@@ -208,7 +210,7 @@ const HorizonChart = ({ series, showLegends, showAxisLabels, showTooltip }) => {
       chartRef.current = null;
       chart.destroy();
     };
-  }, [series, showAxisLabels, showLegends, showTooltip]);
+  }, [categoryReverse, departureLeft, series, showAxisLabels, showLegends, showTooltip]);
 
   if (!series?.points?.length) {
     return (

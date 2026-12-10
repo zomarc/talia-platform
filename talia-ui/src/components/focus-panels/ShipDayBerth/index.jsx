@@ -16,6 +16,10 @@ import {
 import { useTableDataWithContext } from '../../../hooks/data/useTableDataWithContext';
 import PanelDataState from '../../shared/PanelDataState';
 import ShipDayBerthPresenter from './ShipDayBerthPresenter';
+import {
+  beginExternalSelectionReveal,
+  clearExternalSelectionReveal,
+} from '../../../lib/selectionViewport';
 import { buildShipDayBerthBundle, resolveListenerScope } from './shipDayBerthTransform';
 
 const INVENTORY_FILTERS = { is_operational: true };
@@ -98,13 +102,18 @@ const ShipDayBerthContainer = ({ panelInstanceId, panelComponentId }) => {
   useEffect(() => {
     const applySelection = (detail) => {
       const scope = resolveListenerScope(detail, effectiveInventoryIndex);
+      if (scope) beginExternalSelectionReveal(panelInstanceId, detail);
+      else clearExternalSelectionReveal(panelInstanceId);
       setSelectedScope(scope);
     };
 
     const handleSelect = (event) => {
       applySelection(event?.detail);
     };
-    const handleClear = () => setSelectedScope(null);
+    const handleClear = () => {
+      clearExternalSelectionReveal(panelInstanceId);
+      setSelectedScope(null);
+    };
 
     const selectEvents = [SAIL_SELECT_EVENT, SHIP_SELECT_EVENT, DOT_SAIL_SELECT_EVENT];
     const clearEvents = [SAIL_CLEAR_EVENT, SHIP_CLEAR_EVENT];
@@ -121,7 +130,7 @@ const ShipDayBerthContainer = ({ panelInstanceId, panelComponentId }) => {
       selectEvents.forEach((name) => window.removeEventListener(name, handleSelect));
       clearEvents.forEach((name) => window.removeEventListener(name, handleClear));
     };
-  }, [effectiveInventoryIndex]);
+  }, [effectiveInventoryIndex, panelInstanceId]);
 
   const bundle = useMemo(
     () => buildShipDayBerthBundle({ shipDayBerthRows, shipRows }),

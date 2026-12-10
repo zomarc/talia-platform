@@ -13,8 +13,11 @@
  * Probe hardening:
  * - Internal GraphQL/Synapse use a longer timeout than B2B fail-fast.
  * - Optimistic sources require consecutive probe failures before sticky-down.
+ * - Sticky-down expires (OPTIMISTIC_STICKY_TTL_MS) so panels re-attempt.
  * - Failed probes schedule a short recovery re-probe (not only the 60s tick).
- * - Retry paths call ensureCanRefresh() so a probe runs before re-fetch.
+ * - Retry / ensureCanRefresh probes **only the required sources** — never waits
+ *   on Synapse/B2B when the panel only needs Talia GraphQL.
+ * - Successful fetches call reportSuccess so live traffic clears sticky-down.
  */
 
 import {
@@ -46,12 +49,35 @@ export const B2B_WRITE_ALIASES = Object.freeze([
 export const TALIA_INTERNAL_PROBE_TIMEOUT_MS = 10_000;
 /** Optimistic sources: soft-fail until this many consecutive probe failures. */
 export const OPTIMISTIC_PROBE_FAILURES_BEFORE_DOWN = 3;
+/** After sticky-down, re-open optimistic sources so Retry / next fetch can try again. */
+export const OPTIMISTIC_STICKY_TTL_MS = 30_000;
 /** After a failed probe, re-check sooner than PROBE_INTERVAL_MS. */
 export const PROBE_RECOVERY_MS = 5_000;
+
+/** Fast tick: GraphQL + B2B only (Synapse is heavy — catalog interval only). */
+const FAST_PROBE_SOURCE_IDS = Object.freeze([
+  SOURCE_IDS.TALIA_GRAPHQL,
+  SOURCE_IDS.B2B_READ,
+  SOURCE_IDS.B2B_WRITE,
+]);
 
 const PROBE_INTERVAL_MS = 60_000;
 const CATALOG_REFRESH_MS = 5 * 60_000;
 const LIGHT_PROBE_QUERY = 'query { __typename }';
+
+/** Turn browser / abort noise into actionable copy for panel errors. */
+export const humanizeSourceFailure = (raw) => {
+  const text = String(raw?.message || raw || '').trim();
+  if (!text) return 'Unreachable.';
+  const lower = text.toLowerCase();
+  if (lower === 'failed to fetch' || lower.includes('networkerror') || lower.includes('load failed')) {
+    return 'Network unreachable — check the local API (GraphQL :4000) is running, then Retry.';
+  }
+  if (lower.includes('timeout') || lower.includes('timed out') || lower.includes('abort')) {
+    return `Timed out — ${text}. The API may be overloaded; Retry in a moment.`;
+  }
+  return text;
+};
 
 const SYNAPSE_STATUS_QUERY = `
   query SourceAvailabilitySynapse {
@@ -124,6 +150,8 @@ const createStatus = (def, overrides = {}) => ({
   consecutiveFailures: 0,
   detail: 'Status pending.',
   lastChecked: null,
+  /** When sticky-down began (ms); used for optimistic TTL reopen. */
+  downSince: null,
   ...overrides,
 });
 
@@ -183,8 +211,8 @@ class SourceAvailabilityService {
     this.probeTimer = null;
     this.catalogTimer = null;
     this.recoveryTimers = new Map();
-    this.inFlight = false;
-    this.inFlightPromise = null;
+    /** @type {Map<string, Promise<void>>} */
+    this.inFlightBySource = new Map();
     SOURCE_DEFS.forEach((def) => {
       this.statuses.set(def.id, createStatus(def));
     });
@@ -196,7 +224,7 @@ class SourceAvailabilityService {
     this.notify();
     this.refreshCatalogAndProbe();
     this.probeTimer = window.setInterval(() => {
-      this.probeAll().catch(() => {});
+      this.probeSources(FAST_PROBE_SOURCE_IDS).catch(() => {});
     }, PROBE_INTERVAL_MS);
     this.catalogTimer = window.setInterval(() => {
       this.refreshCatalogAndProbe().catch(() => {});
@@ -256,13 +284,14 @@ class SourceAvailabilityService {
 
   /**
    * Framework YES/NO for refresh.
-   * optimistic: YES until proven down
+   * optimistic: YES until proven down (sticky TTL reopens after OPTIMISTIC_STICKY_TTL_MS)
    * strict: YES only after a successful probe
    */
   canRefresh(sourceNameOrAliases) {
     const ids = normalizeSourceIds(sourceNameOrAliases).map((id) => this.resolveSourceId(id) || id);
     if (!ids.length) return true;
     return ids.every((id) => {
+      this.#expireOptimisticSticky(id);
       const status = this.getStatus(id);
       if (status.policy === 'optimistic') {
         return !(status.checked === true && status.available === false);
@@ -278,7 +307,7 @@ class SourceAvailabilityService {
       .filter((status) => !this.canRefresh(status.id));
     if (!blocked.length) return null;
     return blocked
-      .map((status) => `${status.label || status.id}: ${status.detail || 'unavailable'}`)
+      .map((status) => `${status.label || status.id}: ${humanizeSourceFailure(status.detail || 'unavailable')}`)
       .join(' · ');
   }
 
@@ -296,13 +325,16 @@ class SourceAvailabilityService {
   }
 
   /**
-   * If sources are blocked, run probes once then re-assert.
-   * Panel Retry / forced refetch should use this so a transient sticky-down recovers.
+   * If sources are blocked, re-probe **only those sources** then re-assert.
+   * Never waits on Synapse/B2B when the panel only needs Talia GraphQL.
    */
   async ensureCanRefresh(sourceNameOrAliases) {
     if (this.canRefresh(sourceNameOrAliases)) return;
     this.start();
-    await this.probeAll();
+    const ids = normalizeSourceIds(sourceNameOrAliases)
+      .map((id) => this.resolveSourceId(id) || id)
+      .filter(Boolean);
+    await this.probeSources(ids);
     this.assertCanRefresh(sourceNameOrAliases);
   }
 
@@ -315,6 +347,7 @@ class SourceAvailabilityService {
       available: true,
       consecutiveFailures: 0,
       detail,
+      downSince: null,
       lastChecked: new Date().toISOString(),
     });
   }
@@ -329,16 +362,19 @@ class SourceAvailabilityService {
       consecutiveFailures: prev?.consecutiveFailures || 0,
       ok: false,
     });
+    const human = humanizeSourceFailure(detail);
+    const goingDown = !outcome.available && outcome.checked;
     this.#patch(id, {
       checked: outcome.checked,
       available: outcome.available,
       consecutiveFailures: outcome.consecutiveFailures,
       detail: outcome.softFail
-        ? `Soft-fail ${outcome.consecutiveFailures}/${OPTIMISTIC_PROBE_FAILURES_BEFORE_DOWN}: ${detail}`
-        : detail,
+        ? `Soft-fail ${outcome.consecutiveFailures}/${OPTIMISTIC_PROBE_FAILURES_BEFORE_DOWN}: ${human}`
+        : human,
+      downSince: goingDown ? (prev?.downSince || Date.now()) : null,
       lastChecked: new Date().toISOString(),
     });
-    if (!outcome.available && outcome.checked) {
+    if (goingDown) {
       this.#scheduleRecovery(id);
     }
   }
@@ -354,18 +390,54 @@ class SourceAvailabilityService {
     await this.probeAll();
   }
 
+  /**
+   * Probe a subset of sources (per-source in-flight coalesce).
+   * Prefer this over probeAll for Retry / panel gates.
+   */
+  async probeSources(sourceIds = []) {
+    const ids = [...new Set(
+      (Array.isArray(sourceIds) ? sourceIds : [sourceIds])
+        .map((id) => this.resolveSourceId(id) || id)
+        .filter(Boolean)
+    )];
+    if (!ids.length) return;
+    await Promise.all(ids.map((id) => this.#probeSourceId(id)));
+  }
+
+  /** Full catalog probe (includes Synapse). Used on start + catalog interval only. */
   async probeAll() {
-    if (this.inFlightPromise) return this.inFlightPromise;
-    this.inFlight = true;
-    this.inFlightPromise = (async () => {
-      try {
-        await Promise.all(SOURCE_DEFS.map((def) => this.#probeDef(def)));
-      } finally {
-        this.inFlight = false;
-        this.inFlightPromise = null;
-      }
-    })();
-    return this.inFlightPromise;
+    await this.probeSources(SOURCE_DEFS.map((def) => def.id));
+  }
+
+  async #probeSourceId(sourceId) {
+    const existing = this.inFlightBySource.get(sourceId);
+    if (existing) return existing;
+    const def = SOURCE_DEFS.find((entry) => entry.id === sourceId);
+    if (!def) return undefined;
+    const promise = this.#probeDef(def)
+      .catch(() => {})
+      .finally(() => {
+        this.inFlightBySource.delete(sourceId);
+      });
+    this.inFlightBySource.set(sourceId, promise);
+    return promise;
+  }
+
+  /** Soft-reopen optimistic sticky-down after TTL so panels are not wedged forever. */
+  #expireOptimisticSticky(sourceId) {
+    const prev = this.statuses.get(sourceId);
+    if (!prev || prev.policy !== 'optimistic') return;
+    if (!(prev.checked === true && prev.available === false)) return;
+    const since = Number(prev.downSince) || 0;
+    if (!since || (Date.now() - since) < OPTIMISTIC_STICKY_TTL_MS) return;
+    this.#patch(sourceId, {
+      available: true,
+      consecutiveFailures: 0,
+      detail: `Sticky-down expired after ${OPTIMISTIC_STICKY_TTL_MS}ms — retrying.`,
+      downSince: null,
+      lastChecked: new Date().toISOString(),
+    });
+    this.#scheduleRecovery(sourceId);
   }
 
   /**
@@ -527,15 +599,18 @@ class SourceAvailabilityService {
       consecutiveFailures: prev.consecutiveFailures || 0,
       ok,
     });
-    let nextDetail = detail;
+    const human = humanizeSourceFailure(detail);
+    let nextDetail = human;
     if (!ok && outcome.softFail) {
-      nextDetail = `Soft-fail ${outcome.consecutiveFailures}/${OPTIMISTIC_PROBE_FAILURES_BEFORE_DOWN}: ${detail}`;
+      nextDetail = `Soft-fail ${outcome.consecutiveFailures}/${OPTIMISTIC_PROBE_FAILURES_BEFORE_DOWN}: ${human}`;
     }
+    const goingDown = !ok && !outcome.available && outcome.checked;
     this.#patch(sourceId, {
       checked: outcome.checked,
       available: outcome.available,
       consecutiveFailures: outcome.consecutiveFailures,
       detail: nextDetail,
+      downSince: ok ? null : (goingDown ? (prev.downSince || Date.now()) : prev.downSince),
       lastChecked: lastChecked || new Date().toISOString(),
       ...(endpoint !== undefined ? { endpoint } : {}),
     });

@@ -48,6 +48,7 @@ import {
   DASHBOARD_TABULATOR_FILTER_VISIBILITY_EVENT,
   REPORT_ACTIVE_PANEL_EVENT,
 } from '../components/dockview/eventConstants';
+import { isLocalSelectionGesture, markLocalSelectionGesture } from './selectionViewport';
 
 // Import Tabulator midnight theme CSS
 import 'tabulator-tables/dist/css/tabulator_midnight.min.css';
@@ -662,6 +663,11 @@ export const scheduleTabulatorLayoutRefresh = (table) => {
     if (meta) meta.pendingLayoutRefresh = true;
     return;
   }
+  // Activate+row-click must not redraw mid-gesture (scroll jump / lost highlight).
+  if (isLocalSelectionGesture(meta?.panelInstanceId)) {
+    if (meta) meta.pendingLayoutRefresh = true;
+    return;
+  }
   if (meta?.layoutRefreshInFlight) return;
   if (meta) {
     meta.pendingLayoutRefresh = false;
@@ -819,9 +825,10 @@ const ensureLayoutListenerBound = () => {
     });
   });
 
-  // Re-apply the current global fit when the active dock tab changes.
-  // Deferred-only flush missed tables that measured while the host was the
-  // wrong size (or never set pendingLayoutRefresh), which left the wrong fit.
+  // When the active dock tab changes: restore remembered scroll. Only force a
+  // layout flush when the table deferred layout while hidden. Force-redrawing an
+  // already-visible panel on activate+row-click wipes row highlight and jumps
+  // scroll to top (feels like a missed select).
   window.addEventListener(REPORT_ACTIVE_PANEL_EVENT, (event) => {
     const activePanelId = event?.detail?.activePanelId
       || window.__taliaActivePanelId
@@ -844,10 +851,12 @@ const ensureLayoutListenerBound = () => {
             && meta?.panelInstanceId
             && meta.panelInstanceId === activePanelId
           );
-          // Only force-layout the active panel. Flushing every pending/unscoped
-          // table on tab switch re-drew Master Sailing Explorer and hung Chrome.
           if (belongsToActivePanel) {
-            applyLayoutModeToTable(table, { force: true });
+            const localGesture = isLocalSelectionGesture(meta?.panelInstanceId);
+            // Local activate+select: never redraw — keep viewport + row paint.
+            if (!localGesture && meta?.pendingLayoutRefresh) {
+              applyLayoutModeToTable(table, { force: true });
+            }
             if (meta?.lastVisibleScroll) {
               restoreTableScroll({
                 holder: getTableScrollHolder(table),
@@ -1300,14 +1309,23 @@ export default getWrappedTabulatorClass();
  * often misses that replay, so mousedown is what makes the first return-click
  * select and emit.
  *
+ * Marks a local selection gesture via `selectionViewport` so panels do not
+ * scroll-reveal on the same activate+select path.
+ *
  * @param {object} table — Tabulator instance
- * @param {{ onSelect?: (data: object|null, row: object) => void, onOpen?: (data: object|null, row: object) => void }} handlers
+ * @param {{ onSelect?: (data: object|null, row: object) => void, onOpen?: (data: object|null, row: object) => void, panelInstanceId?: string }} handlers
  * @returns {() => void} unsubscribe
  */
 export function bindTabulatorRowSelectionHandlers(table, handlers = {}) {
   if (!table || typeof table.on !== 'function') return () => {};
-  const { onSelect, onOpen } = handlers;
+  const { onSelect, onOpen, panelInstanceId: handlerPanelId } = handlers;
   let gestureEmitted = false;
+
+  const resolvePanelId = () => (
+    (typeof handlerPanelId === 'string' && handlerPanelId.trim())
+      ? handlerPanelId.trim()
+      : (tableMeta.get(table)?.panelInstanceId || null)
+  );
 
   const emitSelect = (row, { fromClick = false } = {}) => {
     if (fromClick && gestureEmitted) {
@@ -1316,6 +1334,7 @@ export function bindTabulatorRowSelectionHandlers(table, handlers = {}) {
     }
     const data = row?.getData?.() ?? null;
     if (!fromClick) gestureEmitted = true;
+    markLocalSelectionGesture(resolvePanelId());
     onSelect?.(data, row);
   };
 

@@ -477,7 +477,16 @@ const MasterSailingExplorerContainer = ({ panelInstanceId, panelComponentId }) =
     };
 
     const onSailSelect = (event) => {
-      queuePin(event?.detail, { widen: true });
+      const detail = event?.detail;
+      // Local MSE click supersedes Link chrome so stale focusReferenceCode
+      // cannot force-reveal the previous linked sailing after masters refresh.
+      if (detail?.selection_origin === 'master-sailing-explorer') {
+        linkedFetchGenRef.current += 1;
+        // Avoid re-render when already idle — setState churn raced table paint.
+        setLinkFollow((prev) => (prev?.state === 'idle' ? prev : { state: 'idle' }));
+        return;
+      }
+      queuePin(detail, { widen: true });
     };
     const onGroupSelect = (event) => {
       if (!shouldFollowGroupSelect(event?.detail)) return;

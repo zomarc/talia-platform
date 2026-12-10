@@ -844,7 +844,7 @@ export const componentRegistry = {
     panelId: 'mr-lead-time-accuracy',
     category: 'Tables',
     title: 'MR Lead-Time Accuracy',
-    description: 'Bubble chart of average prediction error in guests (MAE) / win-rate vs days to departure — which MRxx would have been better at each horizon',
+    description: 'Stacked wins or bubble scatter of which MRxx is better at each days-to-departure',
     props: {},
     tables: [
       'master_sail',
@@ -852,7 +852,7 @@ export const componentRegistry = {
       'sw_etl_group_header',
       'sw_etl_group_ship',
     ],
-    dataRequirements: 'sourceMrPath / sourceMrPathDays; scores MR00–MR04/SR00 at each present DTD checkpoint; aggregates mean |gap| and win-rate. Filters: size band, outcome closeness, group type, models, min n, exclude outliers. Does not invent checkpoints. Complements MR Model Accuracy (D023 calendar scatter).',
+    dataRequirements: 'sourceMrPath / sourceMrPathDays; scores MR00–MR04/SR00 at each present DTD checkpoint; stacks win share by model. Filters: size band, change frequency, named recency, outcome closeness, group type, models, min n, exclude outliers. Y = groups or requested pax; stack = share or absolute. Does not invent checkpoints. Complements MR Model Accuracy (D023 calendar scatter).',
     events: {
       emits: [],
       respondsTo: [SAIL_SELECT_EVENT, SAIL_CLEAR_EVENT]

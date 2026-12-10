@@ -31,6 +31,7 @@ export function captureMrRetrospectCharts({
   const namedColor = getMrRolePrintColor('named');
   const dtdAxis = buildDtdAxisScale(steps.map((row) => row.dtd));
   const xAxis = printAxis(dtdAxis.title, showAxisLabels);
+  const categoryReverse = dtdAxis.categoryReverse;
   const pointRadius = steps.map((row) => (
     selectedDtd != null && Number(row.dtd) === Number(selectedDtd) ? 5 : 3
   ));
@@ -73,7 +74,7 @@ export function captureMrRetrospectCharts({
       },
       scales: {
         x: {
-          reverse: true,
+          reverse: categoryReverse,
           ...xAxis,
           beginAtZero: undefined,
           ticks: {

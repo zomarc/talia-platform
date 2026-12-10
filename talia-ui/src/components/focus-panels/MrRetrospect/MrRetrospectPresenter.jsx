@@ -25,6 +25,7 @@ import {
   formatDtdAxisPhrase,
   resolveDtdAxisMode,
 } from '../../../lib/dtdHorizon';
+import { useDtdAxisDirection } from '../../../hooks/useDtdAxisDirection';
 import {
   getMrModelColor,
   getMrRoleColor,
@@ -113,7 +114,10 @@ const MODEL_LABELS = {
   MR00: 'MR00 expected',
   MR01: 'MR01 expected',
   MR02: 'MR02 expected',
+  MR03: 'MR03 expected',
+  MR04: 'MR04 expected',
   SR00: 'SR00 expected',
+  SR01: 'SR01 expected',
 };
 
 const DtdChart = ({
@@ -129,6 +133,7 @@ const DtdChart = ({
   const hostRef = useRef(null);
   const chartRef = useRef(null);
   const [markerTip, setMarkerTip] = useState(null);
+  const { departureLeft, categoryReverse } = useDtdAxisDirection();
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -136,7 +141,7 @@ const DtdChart = ({
     const ink = getChartColors();
     const namedColor = getMrRoleColor('named');
     const dtds = steps.map((step) => step.dtd);
-    const dtdAxis = buildDtdAxisScale(dtds);
+    const dtdAxis = buildDtdAxisScale(dtds, { departureLeft });
     const base = getChartOptions.line({
       responsive: true,
       maintainAspectRatio: false,
@@ -155,7 +160,7 @@ const DtdChart = ({
       },
       scales: {
         x: {
-          reverse: true,
+          reverse: categoryReverse,
           title: { display: true, text: dtdAxis.title },
           ticks: {
             color: ink.text,
@@ -225,7 +230,7 @@ const DtdChart = ({
       chart.destroy();
       setMarkerTip(null);
     };
-  }, [annotations, modelIds, steps, selectedDtd, showLegends, showAxisLabels, showTooltip]);
+  }, [annotations, categoryReverse, departureLeft, modelIds, steps, selectedDtd, showLegends, showAxisLabels, showTooltip]);
 
   useEffect(() => {
     const host = hostRef.current;

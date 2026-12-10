@@ -48,6 +48,12 @@ export function getDefaultAppearanceSettings() {
     sidebarDisplayMode: 'panel',
     calloutsVisible: false,
     chartLegendsVisible: true,
+    /**
+     * DTD / lead-time chart direction (all reports).
+     * true  → departure (0) on the left
+     * false → departure (0) on the right
+     */
+    dtdDepartureLeft: true,
     gameSoundEnabled: true,
     tableLayoutMode: 'best',
     bgColor: 'midnight',

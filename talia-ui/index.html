@@ -181,6 +181,16 @@
         var versionMeta = document.querySelector('meta[name="talia-app-version"]');
         var version = (versionMeta && versionMeta.getAttribute('content')) || 'unknown';
         var host = location.host || 'local';
+        var hostname = (location.hostname || '').toLowerCase();
+        var isLoopback = hostname === 'localhost'
+          || hostname === '127.0.0.1'
+          || hostname === '[::1]'
+          || hostname === '::1';
+        var isPublicHost = !isLoopback && (
+          /(?:^|\.)taliahub\.com$/.test(hostname)
+          || /(?:^|\.)ngrok(?:-free)?\.(?:app|dev|io)$/.test(hostname)
+          || /\.ngrok-free\.(?:app|dev)$/.test(hostname)
+        );
         var scriptSrc = '';
         var scripts = document.getElementsByTagName('script');
         for (var i = 0; i < scripts.length; i++) {
@@ -211,9 +221,13 @@
         }
 
         renderMeta();
-        setDetail(isViteDev
-          ? 'Fetching Vite modules over the public tunnel…'
-          : 'Loading bundled assets…');
+        if (isViteDev && isPublicHost) {
+          setDetail('Fetching Vite modules over the public tunnel…');
+        } else if (isViteDev) {
+          setDetail('Loading local Vite modules…');
+        } else {
+          setDetail('Loading bundled assets…');
+        }
 
         window.addEventListener('error', function (event) {
           var src = (event && event.filename) || (event && event.target && event.target.src) || '';
@@ -222,6 +236,9 @@
             showWarn(
               '<strong>Asset load problem</strong><br/>'
               + failed.slice(-3).join('<br/>')
+              + (isLoopback
+                ? '<br/><span style="opacity:.8">Hard-refresh (⇧⌘R). If it persists, restart local Vite.</span>'
+                : '')
             );
           }
         }, true);
@@ -235,17 +252,28 @@
           renderMeta();
           if (elapsed > 4000 && elapsed <= 12000) {
             setMessage('Still loading…');
-            setDetail(isViteDev
-              ? 'Public tunnel + Vite-dev loads hundreds of files. This often stalls.'
-              : 'Waiting for JS bundle / auth bootstrap…');
+            if (isViteDev && isPublicHost) {
+              setDetail('Public tunnel + Vite-dev loads hundreds of files. This often stalls.');
+            } else if (isViteDev) {
+              setDetail('Local Vite is compiling the module graph — first load can take a few seconds.');
+            } else {
+              setDetail('Waiting for JS bundle / auth bootstrap…');
+            }
           }
           if (elapsed > 12000) {
             setMessage('Taking longer than expected');
-            if (isViteDev) {
+            if (isViteDev && isPublicHost) {
               showWarn(
-                '<strong>Vite-dev over ngrok is unreliable</strong><br/>'
-                + 'taliahub.com should serve a local <code>vite preview</code> build, not <code>npm run dev</code>. '
-                + 'Local editing can stay on <code>http://127.0.0.1:5173</code>.'
+                '<strong>Vite-dev over a public tunnel is unreliable</strong><br/>'
+                + 'Serve a <code>vite preview</code> build on the tunnel, or use local '
+                + '<code>http://127.0.0.1:5173</code>. The ngrok/taliahub demo path is disabled by default.'
+              );
+            } else if (isViteDev) {
+              showWarn(
+                '<strong>Local Vite is taking too long</strong><br/>'
+                + 'Hard-refresh (⇧⌘R). If stuck, restart the UI agent: '
+                + '<code>launchctl kickstart -k gui/$(id -u)/com.taliahub.ui-dev</code> '
+                + 'and check GraphQL on <code>:4000</code>.'
               );
             } else {
               showWarn(
@@ -260,7 +288,9 @@
           startedAt: started,
           version: version,
           mode: isViteDev ? 'vite-dev' : 'preview',
-          host: host
+          host: host,
+          loopback: isLoopback,
+          publicHost: isPublicHost
         };
       })();
     </script>

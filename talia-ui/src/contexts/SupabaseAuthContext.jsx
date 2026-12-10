@@ -277,13 +277,17 @@ export const SupabaseAuthProvider = ({ children }) => {
       };
     }
 
-    // Set a timeout to prevent infinite loading
+    // Hard deadline — must not be cleared when getSession/auth fires, or a hung
+    // getOrCreateTaliaUser leaves "Auth bootstrap" on screen forever.
     timeoutId = setTimeout(() => {
-      if (isMounted) {
-        console.warn('⚠️ Auth loading timeout - forcing loading to false');
-        setLoading(false);
+      if (!isMounted) return;
+      console.warn('⚠️ Auth loading timeout - forcing loading to false');
+      if (isDevMode) {
+        setUser((prev) => prev || createMockUser());
+        setError(null);
       }
-    }, 5000); // 5 second timeout
+      setLoading(false);
+    }, 5000);
 
     // Dedupe post-SSO fan-out: detectSessionInUrl + onAuthStateChange + getSession
     // used to call processSession 2–3× and remount Theme/Dashboard on each setUser.
@@ -437,11 +441,6 @@ export const SupabaseAuthProvider = ({ children }) => {
         authEventSeen = true;
         console.log('🔐 Auth state changed:', event, session?.user?.email || 'no session');
 
-        if (timeoutId) {
-          clearTimeout(timeoutId);
-          timeoutId = null;
-        }
-
         Promise.resolve(processSession(session, event)).catch((callbackError) => {
           console.error('❌ Error in auth state callback:', callbackError);
         });
@@ -459,11 +458,6 @@ export const SupabaseAuthProvider = ({ children }) => {
         await new Promise((resolve) => setTimeout(resolve, 0));
         const { data: { session }, error: sessionError } = await supabase.auth.getSession();
         if (!isMounted) return;
-
-        if (timeoutId) {
-          clearTimeout(timeoutId);
-          timeoutId = null;
-        }
 
         if (sessionError) throw sessionError;
 

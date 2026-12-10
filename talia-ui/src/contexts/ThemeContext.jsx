@@ -290,6 +290,8 @@ export const ThemeProvider = ({ children }) => {
   );
   const [calloutsVisible, setCalloutsVisible] = useState(false);
   const [chartLegendsVisible, setChartLegendsVisible] = useState(true);
+  /** true = departure (DTD 0) on the left — global for all DTD charts */
+  const [dtdDepartureLeft, setDtdDepartureLeft] = useState(true);
   const [gameSoundEnabled, setGameSoundEnabled] = useState(true);
   const [defaultDisplayCurrency, setDefaultDisplayCurrencyState] = useState(() =>
     normalizeDefaultDisplayCurrency(undefined, inferLocaleDefaultCurrency())
@@ -327,6 +329,11 @@ export const ThemeProvider = ({ children }) => {
   const saveProfilesTimerRef = useRef(null);
   /** Bumped when profiles are (re)loaded from the server so stale debounced saves cannot overwrite admin import / API writes. */
   const appearanceProfilesServerEpochRef = useRef(0);
+  /** After a server hydrate, skip the next debounced persist so we do not echo load → wipe. */
+  const skipNextSettingsPersistRef = useRef(false);
+  const skipNextProfilesPersistRef = useRef(false);
+  /** True only after appearanceSettings has been applied from the server for this session/user. */
+  const appearanceHydratedRef = useRef(false);
 
   const mergedTaliaUiThemes = useMemo(
     () => mergeTaliaUiThemesFromDb(TALIA_UI_THEMES, themeRegistryFromDb.themes),
@@ -427,13 +434,14 @@ export const ThemeProvider = ({ children }) => {
     sidebarDisplayMode,
     calloutsVisible,
     chartLegendsVisible,
+    dtdDepartureLeft,
     gameSoundEnabled,
     defaultDisplayCurrency,
     tableLayoutMode,
     headerLogoUrl,
     headerLogoVisible,
     customBackgroundHex,
-  }), [fontFamily, fontSize, textIntensity, groupColorIntensity, rowColorIntensity, oddRowIntensity, evenRowIntensity, cardColorIntensity, componentPadding, bgColor, groupColorHex, rowHoverColorHex, oddRowColorHex, evenRowColorHex,     tableHeaderColorHex, cardColorHex, tableHeaderIntensity, panelHeaderColorHex, panelHeaderIntensity, tabContrastIntensity, tabColorHex, tabFontScalePercent, tabInactiveIntensity, panelTitlesVisible, actionsVisible, controlsVisible, menuDisappearMs, hoverPreviewDelayMs, hoverPreviewOpacity, sidebarAutoCloseEnabled, sidebarAutoCloseMs, sidebarDisplayMode, calloutsVisible, chartLegendsVisible, gameSoundEnabled, defaultDisplayCurrency, tableLayoutMode, headerLogoUrl, headerLogoVisible, customBackgroundHex]);
+  }), [fontFamily, fontSize, textIntensity, groupColorIntensity, rowColorIntensity, oddRowIntensity, evenRowIntensity, cardColorIntensity, componentPadding, bgColor, groupColorHex, rowHoverColorHex, oddRowColorHex, evenRowColorHex,     tableHeaderColorHex, cardColorHex, tableHeaderIntensity, panelHeaderColorHex, panelHeaderIntensity, tabContrastIntensity, tabColorHex, tabFontScalePercent, tabInactiveIntensity, panelTitlesVisible, actionsVisible, controlsVisible, menuDisappearMs, hoverPreviewDelayMs, hoverPreviewOpacity, sidebarAutoCloseEnabled, sidebarAutoCloseMs, sidebarDisplayMode, calloutsVisible, chartLegendsVisible, dtdDepartureLeft, gameSoundEnabled, defaultDisplayCurrency, tableLayoutMode, headerLogoUrl, headerLogoVisible, customBackgroundHex]);
 
   /**
    * Apply a full working-appearance object (defaults already merged at call sites).
@@ -529,6 +537,9 @@ export const ThemeProvider = ({ children }) => {
     if (Object.prototype.hasOwnProperty.call(settings, 'chartLegendsVisible')) {
       setChartLegendsVisible(settings.chartLegendsVisible !== false);
     }
+    if (Object.prototype.hasOwnProperty.call(settings, 'dtdDepartureLeft')) {
+      setDtdDepartureLeft(settings.dtdDepartureLeft !== false);
+    }
     if (Object.prototype.hasOwnProperty.call(settings, 'gameSoundEnabled')) {
       setGameSoundEnabled(settings.gameSoundEnabled !== false);
     }
@@ -590,7 +601,15 @@ export const ThemeProvider = ({ children }) => {
     const paletteKeys = styleAllowedPaletteKeys.length > 0
       ? styleAllowedPaletteKeys
       : [...TALIA_UI_THEME_KEYS];
-    const paletteOpts = paletteKeys.map((key) => ({
+    const keySet = new Set(paletteKeys);
+    // Always keep the working palette visible even if role allow-list is narrow.
+    if (bgColor && !keySet.has(bgColor) && (
+      Object.prototype.hasOwnProperty.call(mergedTaliaUiThemes, bgColor)
+      || taliaUiThemeKeysOrdered.includes(bgColor)
+    )) {
+      keySet.add(bgColor);
+    }
+    const paletteOpts = [...keySet].map((key) => ({
       key,
       label: mergedTaliaUiThemes[key]?.label || key,
     }));
@@ -598,9 +617,11 @@ export const ThemeProvider = ({ children }) => {
     return [...appearanceProfiles.map((p) => ({ key: p.id, label: p.name })), ...paletteOpts];
   }, [
     appearanceProfiles,
+    bgColor,
     canAuthorAppearanceProfiles,
     mergedTaliaUiThemes,
     styleAllowedPaletteKeys,
+    taliaUiThemeKeysOrdered,
   ]);
 
   const appearanceStyleSelectValue = useMemo(() => {
@@ -619,6 +640,9 @@ export const ThemeProvider = ({ children }) => {
 
   useEffect(() => {
     if (authLoading) return undefined;
+    appearanceHydratedRef.current = false;
+    skipNextSettingsPersistRef.current = true;
+    skipNextProfilesPersistRef.current = true;
     applyAppearanceSettings({
       ...getDefaultAppearanceSettings(),
       defaultDisplayCurrency: normalizeDefaultDisplayCurrency(undefined, inferLocaleDefaultCurrency()),
@@ -715,7 +739,11 @@ export const ThemeProvider = ({ children }) => {
           ? loadedProfiles.find((entry) => entry.id === activeId)
           : null;
 
-        // Active profile wins (full replace). Otherwise flat settings over defaults.
+        // Hydrate must not immediately re-persist (empty profiles would wipe the DB).
+        skipNextSettingsPersistRef.current = true;
+        skipNextProfilesPersistRef.current = true;
+
+        // Active profile wins (full replace). Orphan active id → clear and use flat settings.
         if (activeProfile) {
           applyAppearanceProfile(activeId, loadedProfiles);
         } else {
@@ -809,6 +837,11 @@ export const ThemeProvider = ({ children }) => {
         console.warn('[ThemeContext] Failed to load appearance settings from DB:', error);
       } finally {
         if (!cancelled) {
+          // Mark hydrated even on failure so the user can still change & save;
+          // skip one persist cycle so we do not write the pre-load defaults.
+          skipNextSettingsPersistRef.current = true;
+          skipNextProfilesPersistRef.current = true;
+          appearanceHydratedRef.current = true;
           setAppearanceDbLoaded(true);
         }
       }
@@ -901,17 +934,27 @@ export const ThemeProvider = ({ children }) => {
   }, [appearanceDbLoaded, mergedTaliaUiThemes, bgColor]);
 
   useEffect(() => {
-    if (!appearanceDbLoaded) return undefined;
+    if (!appearanceDbLoaded || !appearanceHydratedRef.current) return undefined;
+    if (skipNextSettingsPersistRef.current) {
+      skipNextSettingsPersistRef.current = false;
+      return undefined;
+    }
     if (saveSettingsTimerRef.current) {
       clearTimeout(saveSettingsTimerRef.current);
     }
+    // Only persist an active profile id that still exists in the loaded list.
+    const safeActiveProfileId =
+      activeAppearanceProfileId
+      && appearanceProfiles.some((p) => p.id === activeAppearanceProfileId)
+        ? activeAppearanceProfileId
+        : null;
     saveSettingsTimerRef.current = setTimeout(async () => {
       try {
         await trackedFetchGraphql({
           query: SAVE_APPEARANCE_SETTINGS_MUTATION,
           variables: {
             settings: buildCurrentAppearanceSettings(),
-            activeProfileId: activeAppearanceProfileId || null,
+            activeProfileId: safeActiveProfileId,
             userId: appearanceUserId ?? null,
           },
           component: 'ThemeContext',
@@ -929,7 +972,7 @@ export const ThemeProvider = ({ children }) => {
         clearTimeout(saveSettingsTimerRef.current);
       }
     };
-  }, [appearanceDbLoaded, appearanceUserId, fontFamily, fontSize, textIntensity, groupColorIntensity, rowColorIntensity, oddRowIntensity, evenRowIntensity, cardColorIntensity, componentPadding, bgColor, customBackgroundHex, headerLogoUrl, headerLogoVisible, groupColorHex, rowHoverColorHex, oddRowColorHex, evenRowColorHex, tableHeaderColorHex, cardColorHex, tableHeaderIntensity, panelHeaderColorHex, panelHeaderIntensity, tabContrastIntensity, tabColorHex, tabFontScalePercent, tabInactiveIntensity, panelTitlesVisible, actionsVisible, controlsVisible, menuDisappearMs, hoverPreviewDelayMs, hoverPreviewOpacity, sidebarAutoCloseEnabled, sidebarAutoCloseMs, sidebarDisplayMode, calloutsVisible, chartLegendsVisible, gameSoundEnabled, defaultDisplayCurrency, tableLayoutMode, activeAppearanceProfileId]);
+  }, [appearanceDbLoaded, appearanceUserId, appearanceProfiles, fontFamily, fontSize, textIntensity, groupColorIntensity, rowColorIntensity, oddRowIntensity, evenRowIntensity, cardColorIntensity, componentPadding, bgColor, customBackgroundHex, headerLogoUrl, headerLogoVisible, groupColorHex, rowHoverColorHex, oddRowColorHex, evenRowColorHex, tableHeaderColorHex, cardColorHex, tableHeaderIntensity, panelHeaderColorHex, panelHeaderIntensity, tabContrastIntensity, tabColorHex, tabFontScalePercent, tabInactiveIntensity, panelTitlesVisible, actionsVisible, controlsVisible, menuDisappearMs, hoverPreviewDelayMs, hoverPreviewOpacity, sidebarAutoCloseEnabled, sidebarAutoCloseMs, sidebarDisplayMode, calloutsVisible, chartLegendsVisible, dtdDepartureLeft, gameSoundEnabled, defaultDisplayCurrency, tableLayoutMode, activeAppearanceProfileId]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -944,18 +987,26 @@ export const ThemeProvider = ({ children }) => {
   }, [tableLayoutMode]);
 
   useEffect(() => {
-    if (!appearanceDbLoaded) return undefined;
+    if (!appearanceDbLoaded || !appearanceHydratedRef.current) return undefined;
+    if (skipNextProfilesPersistRef.current) {
+      skipNextProfilesPersistRef.current = false;
+      return undefined;
+    }
     if (saveProfilesTimerRef.current) {
       clearTimeout(saveProfilesTimerRef.current);
     }
     const epochAtArm = appearanceProfilesServerEpochRef.current;
+    const snapshot = appearanceProfiles;
     saveProfilesTimerRef.current = setTimeout(async () => {
       try {
         if (appearanceProfilesServerEpochRef.current !== epochAtArm) return;
+        // Refuse to persist an empty list unless we hydrated empty (user truly has none).
+        // Accidental [] after reset/load must never wipe named profiles in config_setting.
+        if (!Array.isArray(snapshot)) return;
         await trackedFetchGraphql({
           query: SAVE_APPEARANCE_PROFILES_MUTATION,
           variables: {
-            profiles: appearanceProfiles,
+            profiles: snapshot,
             userId: appearanceUserId ?? null,
           },
           component: 'ThemeContext',
@@ -1009,6 +1060,12 @@ export const ThemeProvider = ({ children }) => {
     window.__taliaChartLegendsVisible = chartLegendsVisible !== false;
     publishDashboardGlobalConfig({ chartLegendsVisible: chartLegendsVisible !== false }, { dispatchLegacy: false });
   }, [chartLegendsVisible]);
+
+  useEffect(() => {
+    const left = dtdDepartureLeft !== false;
+    window.__taliaDtdDepartureLeft = left;
+    publishDashboardGlobalConfig({ dtdDepartureLeft: left }, { dispatchLegacy: false });
+  }, [dtdDepartureLeft]);
 
   // Update CSS variables when font/appearance settings change
   useEffect(() => {
@@ -1369,7 +1426,9 @@ export const ThemeProvider = ({ children }) => {
       const themeLogo = resolveThemeDefaultHeaderLogoForTheme(key);
       next.headerLogoUrl = themeLogo || '';
       next.headerLogoVisible = true;
-      applyAppearanceSettings(next);
+      // Keep chart-direction preference across palette swaps (not a palette surface).
+      next.dtdDepartureLeft = dtdDepartureLeft !== false;
+      applyAppearanceSettingsReplace(next);
       setActiveAppearanceProfileId('');
     }
   };
@@ -1472,6 +1531,8 @@ export const ThemeProvider = ({ children }) => {
     setCalloutsVisible,
     chartLegendsVisible,
     setChartLegendsVisible,
+    dtdDepartureLeft,
+    setDtdDepartureLeft,
     gameSoundEnabled,
     setGameSoundEnabled,
     defaultDisplayCurrency,

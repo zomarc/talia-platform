@@ -7,6 +7,8 @@ import {
   formatDtdAxisTick,
   formatDtdAxisTitle,
   resolveDtdAxisMode,
+  resolveDtdCategoryAxisReverse,
+  resolveDtdLinearAxisReverse,
 } from './dtdHorizon.js';
 
 describe('resolveDtdAxisMode', () => {
@@ -47,6 +49,19 @@ describe('DTD axis formatters', () => {
     assert.deepEqual(long.labels, ['26', '13', '0']);
     assert.equal(long.title, 'Weeks before departure');
     assert.equal(typeof long.tickCallback, 'function');
+  });
+
+  it('DTD direction helpers flip reverse for category vs linear', () => {
+    assert.equal(resolveDtdCategoryAxisReverse(true), true);
+    assert.equal(resolveDtdCategoryAxisReverse(false), false);
+    assert.equal(resolveDtdLinearAxisReverse(true), false);
+    assert.equal(resolveDtdLinearAxisReverse(false), true);
+    const left = buildDtdAxisScale([60, 0], { departureLeft: true });
+    assert.equal(left.categoryReverse, true);
+    assert.equal(left.linearReverse, false);
+    const right = buildDtdAxisScale([60, 0], { departureLeft: false });
+    assert.equal(right.categoryReverse, false);
+    assert.equal(right.linearReverse, true);
   });
 
   it('weeks mode labels only the first point of each week bucket', () => {

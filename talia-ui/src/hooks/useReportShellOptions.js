@@ -40,6 +40,7 @@ const resolveCompareModelIds = (choice) => {
   if (raw === 'MR01+MR03') return ['MR01', 'MR03'];
   if (raw === 'MR01+MR04') return ['MR01', 'MR04'];
   if (raw === 'MR01+SR00') return ['MR01', 'SR00'];
+  if (raw === 'MR01+SR01') return ['MR01', 'SR01'];
   return [...COMPARE_MR_MODEL_IDS];
 };
 

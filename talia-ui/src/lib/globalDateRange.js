@@ -1,5 +1,9 @@
 export const GLOBAL_DATE_RANGE_OPTIONS = [
   { key: 'all_available', label: 'All available' },
+  { key: '+/-30d', label: '+/-30d' },
+  { key: '+/-60d', label: '+/-60d' },
+  { key: '+/-120d', label: '+/-120d' },
+  { key: '+/-6m', label: '+/-6m' },
   { key: '+30d', label: '+30d' },
   { key: '+60d', label: '+60d' },
   { key: '+120d', label: '+120d' },
@@ -18,6 +22,14 @@ const LEGACY_RANGE_KEY_MAP = {
   '60d': '-60d',
   '120d': '-120d',
   '6m': '-6m',
+  '±30d': '+/-30d',
+  '±60d': '+/-60d',
+  '±120d': '+/-120d',
+  '±6m': '+/-6m',
+  '+-30d': '+/-30d',
+  '+-60d': '+/-60d',
+  '+-120d': '+/-120d',
+  '+-6m': '+/-6m',
 };
 
 const toIsoDate = (value) => {
@@ -26,6 +38,7 @@ const toIsoDate = (value) => {
   return date.toISOString().slice(0, 10);
 };
 
+/** One-sided window: +30d (future) or -60d (past). */
 const parseSignedRangeKey = (rangeKey) => {
   const raw = String(rangeKey || '').trim().toLowerCase();
   const match = raw.match(/^([+-])(\d+)([dm])$/);
@@ -33,15 +46,38 @@ const parseSignedRangeKey = (rangeKey) => {
   const amount = Number.parseInt(match[2], 10);
   if (!Number.isFinite(amount) || amount <= 0) return null;
   return {
+    kind: 'signed',
     sign: match[1],
     amount,
     unit: match[3],
   };
 };
 
+/** Symmetric window around today: +/-30d, +/-6m (history + future). */
+const parseAroundRangeKey = (rangeKey) => {
+  const raw = String(rangeKey || '').trim().toLowerCase();
+  const match = raw.match(/^(?:\+\/-|\+-|±)(\d+)([dm])$/);
+  if (!match) return null;
+  const amount = Number.parseInt(match[1], 10);
+  if (!Number.isFinite(amount) || amount <= 0) return null;
+  return {
+    kind: 'around',
+    amount,
+    unit: match[2],
+  };
+};
+
+const shiftDate = (date, amount, unit, direction) => {
+  const next = new Date(date);
+  const delta = direction < 0 ? -amount : amount;
+  if (unit === 'm') next.setMonth(next.getMonth() + delta);
+  else next.setDate(next.getDate() + delta);
+  return next;
+};
+
 export const normalizeGlobalDateRangeKey = (rangeKey) => {
   const raw = String(rangeKey || '').trim();
-  const legacyMapped = LEGACY_RANGE_KEY_MAP[raw];
+  const legacyMapped = LEGACY_RANGE_KEY_MAP[raw] || LEGACY_RANGE_KEY_MAP[raw.toLowerCase()];
   const normalized = legacyMapped || raw;
   if (GLOBAL_DATE_RANGE_OPTIONS.some((option) => option.key === normalized)) {
     return normalized;
@@ -80,6 +116,19 @@ export const resolveGlobalDateRange = (rangeKey, nowInput = new Date()) => {
       includeInProgress: false,
       dateFrom: '',
       dateTo: toIsoDate(now),
+    };
+  }
+
+  const around = parseAroundRangeKey(normalizedRangeKey);
+  if (around) {
+    const dateFrom = shiftDate(now, around.amount, around.unit, -1);
+    const dateTo = shiftDate(now, around.amount, around.unit, 1);
+    return {
+      rangeKey: normalizedRangeKey,
+      rangeMode: 'around',
+      includeInProgress: true,
+      dateFrom: toIsoDate(dateFrom),
+      dateTo: toIsoDate(dateTo),
     };
   }
 
@@ -128,6 +177,7 @@ export const isIsoDateInGlobalRange = (dateKey, { dateFrom = '', dateTo = '' } =
 
 const FUTURE_WIDEN_KEYS = ['+30d', '+60d', '+120d', '+6m', 'all_future', 'all_available'];
 const PAST_WIDEN_KEYS = ['-30d', '-60d', '-120d', '-6m', 'all_past', 'all_available'];
+const AROUND_WIDEN_KEYS = ['+/-30d', '+/-60d', '+/-120d', '+/-6m', 'all_available'];
 
 /**
  * Smallest StatusBar rangeKey that includes sailDate, widening from preferredKey
@@ -145,6 +195,16 @@ export const pickRangeKeyIncludingDate = (sailDate, preferredKey = 'all_availabl
   const today = toIsoDate(now);
   const targetIsFutureOrToday = day >= today;
   const mode = preferredResolved.rangeMode;
+
+  if (mode === 'around') {
+    const preferredIdx = AROUND_WIDEN_KEYS.indexOf(preferred);
+    const startIdx = preferredIdx >= 0 ? preferredIdx : 0;
+    for (let i = startIdx; i < AROUND_WIDEN_KEYS.length; i += 1) {
+      const key = AROUND_WIDEN_KEYS[i];
+      if (isIsoDateInGlobalRange(day, resolveGlobalDateRange(key, now))) return key;
+    }
+    return 'all_available';
+  }
 
   if (mode === 'future' && !targetIsFutureOrToday) return 'all_available';
   if (mode === 'past' && targetIsFutureOrToday) return 'all_available';

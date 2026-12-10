@@ -576,6 +576,8 @@ const CabinDeckInventoryPresenter = ({
 
   useEffect(() => {
     if (!selectedCabinKey) return undefined;
+    // Local cabin click keeps viewport; reservation/external follow may reveal.
+    if (selectionOriginRef.current === 'local') return undefined;
     const root = contentRef.current || panelRef.current;
     if (!root) return undefined;
     const frame = window.requestAnimationFrame(() => {

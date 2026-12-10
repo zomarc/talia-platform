@@ -3,12 +3,18 @@ import test from 'node:test';
 
 import {
   aggregateLeadTimeBubbles,
+  aggregateLeadTimeWinStacks,
   buildLeadTimeAccuracyChartModel,
   buildLeadTimeAccuracyPoints,
+  buildLeadTimeWinStackChartModel,
   filterLeadTimeAccuracyPoints,
+  LEAD_TIME_STACK_MODE,
+  LEAD_TIME_STACK_Y,
   LEAD_TIME_X_SCALES,
   LEAD_TIME_Y_METRICS,
   leadTimeAxisX,
+  resolveChangeFreqBand,
+  resolveNamedRecencyBand,
   resolveOutcomeCloseness,
   summarizeLeadTimeAccuracy,
   winnerByDtd,
@@ -147,4 +153,87 @@ test('summarizeLeadTimeAccuracy exposes far winners', () => {
   const summary = summarizeLeadTimeAccuracy(bubbles, { minN: 5 });
   assert.equal(summary.farWinners.find((r) => r.dtd === 180).modelId, MR02_ID);
   assert.equal(summary.farWinners.find((r) => r.dtd === 120).modelId, MR01_ID);
+});
+
+test('resolveChangeFreqBand and resolveNamedRecencyBand', () => {
+  assert.equal(resolveChangeFreqBand(0), '0');
+  assert.equal(resolveChangeFreqBand(3), '1-5');
+  assert.equal(resolveChangeFreqBand(10), '6-15');
+  assert.equal(resolveChangeFreqBand(20), '16-40');
+  assert.equal(resolveChangeFreqBand(50), '41+');
+  assert.equal(resolveNamedRecencyBand({ requested: 100, namedAtHold: 0 }), 'none');
+  assert.equal(resolveNamedRecencyBand({ requested: 100, namedAtHold: 10 }), 'early');
+  assert.equal(resolveNamedRecencyBand({ requested: 100, namedAtHold: 50 }), 'mid');
+  assert.equal(resolveNamedRecencyBand({ requested: 100, namedAtHold: 80 }), 'late');
+});
+
+test('filterLeadTimeAccuracyPoints by change freq and named recency', () => {
+  const points = [
+    {
+      modelId: MR01_ID, dtd: 180, groupId: 'a', sizeBand: '1', groupType: 'unknown',
+      sailDate: '2025-01-01', gapAbs: 5, requested: 100, namedAtHold: 0,
+      changeDays: 2, changeFreqBand: '1-5', namedRecencyBand: 'none', outcomeCloseness: 'gte75',
+    },
+    {
+      modelId: MR01_ID, dtd: 180, groupId: 'b', sizeBand: '1', groupType: 'unknown',
+      sailDate: '2025-01-01', gapAbs: 8, requested: 100, namedAtHold: 80,
+      changeDays: 50, changeFreqBand: '41+', namedRecencyBand: 'late', outcomeCloseness: 'gte75',
+    },
+  ];
+  const filtered = filterLeadTimeAccuracyPoints(points, {
+    changeFreqBands: ['1-5'],
+    namedRecencyBands: ['none'],
+  });
+  assert.equal(filtered.length, 1);
+  assert.equal(filtered[0].groupId, 'a');
+});
+
+test('aggregateLeadTimeWinStacks weights pax and splits ties', () => {
+  const points = [
+    { modelId: MR01_ID, dtd: 180, groupId: 'g1', gapAbs: 4, requested: 100, sailDate: '2024-06-01', sizeBand: '1', groupType: 'unknown' },
+    { modelId: MR02_ID, dtd: 180, groupId: 'g1', gapAbs: 4, requested: 100, sailDate: '2024-06-01', sizeBand: '1', groupType: 'unknown' },
+    { modelId: MR01_ID, dtd: 180, groupId: 'g2', gapAbs: 10, requested: 40, sailDate: '2024-07-01', sizeBand: '1', groupType: 'unknown' },
+    { modelId: MR02_ID, dtd: 180, groupId: 'g2', gapAbs: 2, requested: 40, sailDate: '2024-07-01', sizeBand: '1', groupType: 'unknown' },
+  ];
+  const stacks = aggregateLeadTimeWinStacks(points, { minN: 1 });
+  const m1 = stacks.find((s) => s.modelId === MR01_ID && s.dtd === 180);
+  const m2 = stacks.find((s) => s.modelId === MR02_ID && s.dtd === 180);
+  assert.ok(m1 && m2);
+  // g1 tie 0.5 each; g2 MR02 wins → MR01 groups 0.5, MR02 groups 1.5
+  assert.equal(m1.winsGroups, 0.5);
+  assert.equal(m2.winsGroups, 1.5);
+  // g1 pax 0.5*100; g2 pax 40 → MR01 50, MR02 90
+  assert.equal(m1.winsPax, 50);
+  assert.equal(m2.winsPax, 90);
+  assert.ok(Math.abs((m1.winsGroups + m2.winsGroups) - 2) < 1e-9);
+  assert.ok(Math.abs((m1.winsPax + m2.winsPax) - 140) < 1e-9);
+
+  const byGroups = winnerByDtd(stacks, { yMetric: LEAD_TIME_STACK_Y.GROUPS, minN: 1 });
+  assert.equal(byGroups.get(180).modelId, MR02_ID);
+  const byPax = winnerByDtd(stacks, { yMetric: LEAD_TIME_STACK_Y.PAX, minN: 1 });
+  assert.equal(byPax.get(180).modelId, MR02_ID);
+});
+
+test('buildLeadTimeWinStackChartModel share stacks to 100', () => {
+  const stacks = [
+    { modelId: MR01_ID, dtd: 180, winsGroups: 30, winsPax: 300, n: 50, mae: 8, winRate: 0.6, shareGroups: 0.6, sharePax: 0.5, belowMinN: false },
+    { modelId: MR02_ID, dtd: 180, winsGroups: 20, winsPax: 300, n: 50, mae: 10, winRate: 0.4, shareGroups: 0.4, sharePax: 0.5, belowMinN: false },
+  ];
+  const share = buildLeadTimeWinStackChartModel(stacks, {
+    stackY: LEAD_TIME_STACK_Y.GROUPS,
+    stackMode: LEAD_TIME_STACK_MODE.SHARE,
+    minN: 5,
+  });
+  assert.equal(share.max100, true);
+  assert.deepEqual(share.labels, ['180']);
+  const m1 = share.datasets.find((d) => d.modelId === MR01_ID);
+  assert.equal(m1.data[0].y, 60);
+  const abs = buildLeadTimeWinStackChartModel(stacks, {
+    stackY: LEAD_TIME_STACK_Y.PAX,
+    stackMode: LEAD_TIME_STACK_MODE.ABSOLUTE,
+    minN: 5,
+  });
+  assert.equal(abs.max100, false);
+  const m2 = abs.datasets.find((d) => d.modelId === MR02_ID);
+  assert.equal(m2.data[0].y, 300);
 });

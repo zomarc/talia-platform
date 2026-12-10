@@ -10,6 +10,7 @@ import {
   MR03_ID,
   MR04_ID,
   SR00_ID,
+  SR01_ID,
   modelNeedsPeerPrior,
 } from './registry.js';
 import {
@@ -132,7 +133,7 @@ export function buildModelPathPoints(holds, modelId, params = {}, historicHolds 
  * Compare models on one group window.
  */
 export function compareModelsOnHolds(holds, historicHolds = [], options = {}) {
-  const ids = options.modelIds || [MR00_ID, MR01_ID, MR02_ID, MR03_ID, MR04_ID, SR00_ID];
+  const ids = options.modelIds || [MR00_ID, MR01_ID, MR02_ID, MR03_ID, MR04_ID, SR00_ID, SR01_ID];
   return ids.map((modelId) => {
     const points = buildModelPathPoints(
       holds,
@@ -198,7 +199,7 @@ export function sweepMr02Recency(holds, historicHolds, weightSets = [
  * @param {{ modelIds?: string[], mr01Params?: object, mr02Params?: object, segmentKey?: string, lens?: string }} [options]
  */
 export function compareModelsOnGroups(groups = [], historicHolds = [], options = {}) {
-  const ids = options.modelIds || [MR00_ID, MR01_ID, MR02_ID, MR03_ID, MR04_ID, SR00_ID];
+  const ids = options.modelIds || [MR00_ID, MR01_ID, MR02_ID, MR03_ID, MR04_ID, SR00_ID, SR01_ID];
   const lens = options.lens || ACCURACY_LENS.FAR_120;
   const segmentKey = options.segmentKey || 'sizeBand';
 

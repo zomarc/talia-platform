@@ -17,6 +17,11 @@ import {
   shouldFollowGroupSelect,
 } from '../../../lib/eventBus';
 import { setInventoryItems } from '../../../services/data/inventoryReferenceService';
+import {
+  beginExternalSelectionReveal,
+  clearExternalSelectionReveal,
+  markLocalSelectionGesture,
+} from '../../../lib/selectionViewport';
 import PanelDataState from '../../shared/PanelDataState';
 import {
   mapSailCodesToReservationFilters,
@@ -153,12 +158,25 @@ const GroupsExplorerContainer = ({ panelInstanceId, panelComponentId }) => {
   const snapshot = useMemo(() => buildGroupsExplorerSnapshot(rows), [rows]);
 
   useEffect(() => {
-    const onClear = () => setSelectedGroupKey(null);
+    const onClear = () => {
+      clearExternalSelectionReveal(panelInstanceId);
+      setSelectedGroupKey(null);
+    };
     const onGroupSelect = (event) => {
       // link_panels:false (Accuracy click) stays local; Link uses true.
       if (!shouldFollowGroupSelect(event?.detail)) return;
-      const key = resolveGroupKeyFromDetail(event?.detail, rows);
+      const detail = event?.detail;
+      // Self-origin local select must not scroll-reveal.
+      if (detail?.selection_origin === 'groups-explorer') {
+        clearExternalSelectionReveal(panelInstanceId);
+        markLocalSelectionGesture(panelInstanceId);
+        const key = resolveGroupKeyFromDetail(detail, rows);
+        if (key) setSelectedGroupKey(key);
+        return;
+      }
+      const key = resolveGroupKeyFromDetail(detail, rows);
       if (!key) return;
+      beginExternalSelectionReveal(panelInstanceId, detail);
       // Always select — even when the group is not in the current reservation
       // extract (Details falls back to a linked stub card).
       setSelectedGroupKey(key);
@@ -171,15 +189,19 @@ const GroupsExplorerContainer = ({ panelInstanceId, panelComponentId }) => {
       window.removeEventListener(GROUP_CLEAR_EVENT, onClear);
       window.removeEventListener(GROUP_SELECT_EVENT, onGroupSelect);
     };
-  }, [rows]);
+  }, [panelInstanceId, rows]);
 
   // After sail-scoped rows (re)load, keep / re-apply the latest linked group focus.
   useEffect(() => {
     const detail = typeof window !== 'undefined' ? window.lastGroupSelectEvent?.detail : null;
     if (!shouldFollowGroupSelect(detail)) return;
+    if (detail?.selection_origin === 'groups-explorer') return;
     const key = resolveGroupKeyFromDetail(detail, rows);
-    if (key) setSelectedGroupKey(key);
-  }, [rows, selectedSailCode]);
+    if (key) {
+      beginExternalSelectionReveal(panelInstanceId, detail);
+      setSelectedGroupKey(key);
+    }
+  }, [panelInstanceId, rows, selectedSailCode]);
 
   useReportPanelLoading(panelInstanceId, panelComponentId, loading);
 
@@ -209,6 +231,8 @@ const GroupsExplorerContainer = ({ panelInstanceId, panelComponentId }) => {
 
   const handleSelectGroup = (row) => {
     if (!row) return;
+    markLocalSelectionGesture(panelInstanceId);
+    clearExternalSelectionReveal(panelInstanceId);
     setSelectedGroupKey(row.group_key);
     const sailCode = String(row.sail_code || selectedSailCode || '').trim();
     const groupId = String(row.group_id || row.group_key || '').trim();

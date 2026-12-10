@@ -4,7 +4,7 @@ How Talia panels link to each other. This is the **single, canonical mechanism**
 for component-to-component selection. Read this before adding a new panel that
 emits or responds to a selection.
 
-**Last updated:** 2026-07-07
+**Last updated:** 2026-12-10
 
 ---
 
@@ -91,6 +91,7 @@ Listening panels → read canonical_scope → refresh / filter
 | Pure resolver (no I/O, unit-tested) | `talia-ui/src/lib/inventoryReference.js` |
 | Shared service: cache + translate at emit | `talia-ui/src/services/data/inventoryReferenceService.js` |
 | Event constants + canonical emit helpers | `talia-ui/src/lib/eventBus.js` |
+| Selection viewport (local keep / external reveal) | `talia-ui/src/lib/selectionViewport.js` |
 | Reference example (emitter) | `talia-ui/src/components/focus-panels/MasterSailingExplorer/` |
 | Reference example (listener) | `talia-ui/src/components/focus-panels/ShipDayBerth/` |
 
@@ -213,6 +214,27 @@ now additionally receive `ship_code` + `canonical_scope` for richer filtering.
 
 ---
 
+## Selection viewport (activate + select = one gesture)
+
+Canonical linking must not fight the user’s scroll position.
+
+| Gesture | Viewport |
+|---------|----------|
+| Local row click / mousedown in this panel | Select + emit; **keep current scroll**; clear / supersede stale link-follow |
+| Panel activate (Dockview focus) | Restore **remembered scroll only** — never scroll to old selection |
+| Data refresh while selected | Re-highlight + restore scroll |
+| External follow (`sail`/`group` select from another panel, Link, hydrate) | May **scroll-reveal** once when the external key **changes** |
+
+Helpers live in `talia-ui/src/lib/selectionViewport.js`:
+
+- `markLocalSelectionGesture(panelInstanceId)` — called from local select / `bindTabulatorRowSelectionHandlers`
+- `beginExternalSelectionReveal` / `clearExternalSelectionReveal`
+- `shouldScrollRevealSelection({ pendingExternal, forceReveal, panelInstanceId })` — `forceReveal` is ignored during a local gesture
+
+**Local emit never scroll-reveals self.** Clear pending reveal (and container link-follow chrome, e.g. MSE `linkFollow → idle`) on local select so a later `masters` / rows refresh cannot re-force-scroll to the previous linked sailing.
+
+---
+
 ## Database backing
 
 `inventory_item` (canonical) carries:
@@ -234,11 +256,12 @@ contracts): [`docs/INVENTORY-ITEM-SOURCE-LINKING.md`](./INVENTORY-ITEM-SOURCE-LI
 
 - `talia-ui/src/lib/inventoryReference.test.mjs`
 - `talia-ui/src/services/data/inventoryReferenceService.test.mjs`
+- `talia-ui/src/lib/selectionViewport.test.mjs`
 
 Run:
 
 ```bash
-cd talia-ui && node --test src/lib/inventoryReference.test.mjs src/services/data/inventoryReferenceService.test.mjs
+cd talia-ui && node --test src/lib/inventoryReference.test.mjs src/services/data/inventoryReferenceService.test.mjs src/lib/selectionViewport.test.mjs
 ```
 
 ---
@@ -253,9 +276,11 @@ cd talia-ui && node --test src/lib/inventoryReference.test.mjs src/services/data
 - Treat physical (`ship_code`, berths) and selling (`reference_sail_code`, guests) as
   separate concerns that meet through `inventory_item`.
 - Group focus is `group_id` only — not an `inventory_item` translation.
+- Keep local activate+select viewport stable; gate scroll-reveal with `selectionViewport`.
 
 **Don't**
 
 - Don't dispatch raw `sail.select` / `ship.select` / `group.select` CustomEvents directly.
 - Don't re-derive master↔segment or sail↔ship relationships inside a listener.
 - Don't sum physical capacity across a master and its segments (same berths).
+- Don't force-reveal on every data refresh while a stale link-follow focus code is still set.

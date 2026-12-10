@@ -6,6 +6,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { initTabulator, getTabulatorOptions } from '../../../lib/tabulatorConfig';
 import { emitSailSelect, emitShipSelect, SAIL_CLEAR_EVENT, SAIL_SELECT_EVENT } from '../../../lib/eventBus';
 import {
+  beginExternalSelectionReveal,
+  clearExternalSelectionReveal,
+  markLocalSelectionGesture,
+  shouldScrollRevealSelection,
+} from '../../../lib/selectionViewport';
+import {
   DEMAND_UNIT_CABINS,
   demandUnitNoun,
   normalizeDemandUnit,
@@ -619,6 +625,14 @@ const ShipDayPressurePresenter = ({
     }
 
     if (opts.scroll === false) return;
+    // Local activate+select keeps viewport; only external follow may reveal.
+    if (!shouldScrollRevealSelection({
+      panelInstanceId,
+      forceReveal: opts.forceReveal === true,
+    })) {
+      return;
+    }
+    clearExternalSelectionReveal(panelInstanceId);
 
     const focusDate = band.focusDate;
     scrollToFocusDate(table, focusDate);
@@ -644,7 +658,7 @@ const ShipDayPressurePresenter = ({
         // noop
       }
     }
-  }, [applyRowBandClasses, bundle?.meta, getTableHolder, scrollToFocusDate]);
+  }, [applyRowBandClasses, bundle?.meta, getTableHolder, panelInstanceId, scrollToFocusDate]);
 
   // Keep chrome in sync with the bus even when selectedScope prop timing lags.
   useEffect(() => {
@@ -655,6 +669,7 @@ const ShipDayPressurePresenter = ({
         selectedShipRef.current = null;
         selectedDateRef.current = null;
         selectionBandRef.current = { focusDate: null, impactFrom: null, impactTo: null };
+        clearExternalSelectionReveal(panelInstanceId);
         setSelectedDate(null);
         applySelectionChrome({ scroll: false });
         return;
@@ -675,17 +690,22 @@ const ShipDayPressurePresenter = ({
         || ''
       ).trim() || null;
       if (!fromSelf) {
+        beginExternalSelectionReveal(panelInstanceId, detail);
         // Focus departure once columns are available (applySelectionChrome fills date_from).
         selectedDateRef.current = null;
         setSelectedDate(null);
+        applySelectionChrome({ scroll: true });
+        return;
       }
-      applySelectionChrome({ scroll: true });
+      clearExternalSelectionReveal(panelInstanceId);
+      applySelectionChrome({ scroll: false });
     };
     const handleClear = () => {
       selectedSailCodesRef.current = new Set();
       selectedShipRef.current = null;
       selectedDateRef.current = null;
       selectionBandRef.current = { focusDate: null, impactFrom: null, impactTo: null };
+      clearExternalSelectionReveal(panelInstanceId);
       setSelectedDate(null);
       applySelectionChrome({ scroll: false });
     };
@@ -696,7 +716,7 @@ const ShipDayPressurePresenter = ({
       window.removeEventListener(SAIL_SELECT_EVENT, syncFromBus);
       window.removeEventListener(SAIL_CLEAR_EVENT, handleClear);
     };
-  }, [applySelectionChrome]);
+  }, [applySelectionChrome, panelInstanceId]);
 
   useEffect(() => {
     if (!tableRef.current || !rows.length) return undefined;
@@ -773,7 +793,9 @@ const ShipDayPressurePresenter = ({
             selectedShipRef.current = col.ship_code || null;
             selectedDateRef.current = null;
             setSelectedDate(null);
-            applySelectionChrome({ scroll: true });
+            markLocalSelectionGesture(panelInstanceId);
+            clearExternalSelectionReveal(panelInstanceId);
+            applySelectionChrome({ scroll: false });
             emitSailSelect({
               sail_code: emitCode,
               reference_sail_code: referenceCode,
@@ -797,7 +819,9 @@ const ShipDayPressurePresenter = ({
           selectedShipRef.current = col.ship_code || null;
           selectedDateRef.current = null;
           setSelectedDate(null);
-          applySelectionChrome({ scroll: true });
+          markLocalSelectionGesture(panelInstanceId);
+          clearExternalSelectionReveal(panelInstanceId);
+          applySelectionChrome({ scroll: false });
           emitShipSelect({
             ship_code: col.ship_code,
             ship_name: col.ship_name,
@@ -867,7 +891,9 @@ const ShipDayPressurePresenter = ({
           selectedShipRef.current = col.ship_code || null;
           selectedDateRef.current = rowDate || null;
           setSelectedDate(rowDate || null);
-          applySelectionChrome({ scroll: true });
+          markLocalSelectionGesture(panelInstanceId);
+          clearExternalSelectionReveal(panelInstanceId);
+          applySelectionChrome({ scroll: false });
           emitSailSelect({
             sail_code: emitCode,
             reference_sail_code: referenceCode,
@@ -893,7 +919,9 @@ const ShipDayPressurePresenter = ({
           selectedShipRef.current = col.ship_code;
           selectedDateRef.current = rowDate || null;
           setSelectedDate(rowDate || null);
-          applySelectionChrome({ scroll: true });
+          markLocalSelectionGesture(panelInstanceId);
+          clearExternalSelectionReveal(panelInstanceId);
+          applySelectionChrome({ scroll: false });
           emitShipSelect({
             ship_code: col.ship_code,
             ship_name: col.ship_name,

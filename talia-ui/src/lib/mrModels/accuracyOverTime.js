@@ -17,6 +17,7 @@ import {
   MR03_ID,
   MR04_ID,
   SR00_ID,
+  SR01_ID,
   modelNeedsPeerPrior,
 } from './registry.js';
 import { mergeMr02Params } from './mr02Params.js';
@@ -33,6 +34,7 @@ export const ACCURACY_OVER_TIME_MODEL_IDS = Object.freeze([
   MR03_ID,
   MR04_ID,
   SR00_ID,
+  SR01_ID,
 ]);
 
 const dateKey = (value) => {
@@ -53,6 +55,9 @@ export function holdAtObservationDtd(series, observationDtd = DEFAULT_OBSERVATIO
   if (!asOf) return null;
   const outcomeNamed = Math.round(Number(series.namedGuests ?? series.finalNamedGuests) || 0);
   const meta = series.meta || {};
+  const changeDaysRaw = Number(
+    series.changeDays ?? meta.changeDays ?? series.change_days ?? meta.change_days
+  );
   return {
     groupId: series.groupId,
     sailDate,
@@ -64,11 +69,13 @@ export function holdAtObservationDtd(series, observationDtd = DEFAULT_OBSERVATIO
     probability: asOf.sourceMr,
     outcomeNamed,
     finalNamedGuests: outcomeNamed,
+    changeDays: Number.isFinite(changeDaysRaw) ? changeDaysRaw : null,
     shipCode: meta.shipCode || series.shipCode || null,
     product: meta.product || series.product || null,
     market: meta.market || series.market || null,
     groupType: meta.groupType || series.groupType || null,
     agencyId: meta.agencyId || series.agencyId || null,
+    cancelled: Boolean(series.cancelled ?? meta.cancelled),
   };
 }
 
@@ -168,6 +175,7 @@ export function buildAccuracyOverTimePoints(seriesList = [], options = {}) {
       const gapAbs = absGapAtDtd(expected, outcomeNamed);
       const gapSigned = signedBiasAtDtd(expected, outcomeNamed);
       if (gapAbs == null) continue;
+      const namedAtHold = Math.round(Number(hold.namedGuests ?? hold.named) || 0);
       points.push({
         groupId: hold.groupId,
         sailDate: hold.sailDate,
@@ -177,6 +185,8 @@ export function buildAccuracyOverTimePoints(seriesList = [], options = {}) {
         expected,
         outcomeNamed,
         requested: hold.requestedGuests,
+        namedAtHold,
+        changeDays: hold.changeDays,
         gapAbs,
         gapSigned,
         rate: scored.rate ?? null,
@@ -186,6 +196,7 @@ export function buildAccuracyOverTimePoints(seriesList = [], options = {}) {
         bookSlice: segmentAttrs.bookSlice,
         shipCode: segmentAttrs.shipCode,
         statusFamily: segmentAttrs.statusFamily,
+        cancelled: Boolean(hold.cancelled),
         outlier: false,
       });
     }
